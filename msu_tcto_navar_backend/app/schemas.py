@@ -1,4 +1,4 @@
-from typing import List, Optional
+from typing import List, Literal, Optional
 from pydantic import BaseModel, Field
 
 class Coordinate(BaseModel):
@@ -73,3 +73,63 @@ class PathResponse(BaseModel):
     path: List[str]
     total_distance_meters: float
     estimated_walk_time_minutes: float
+
+
+NodeKind = Literal['waypoint', 'building_entrance']
+
+
+class WalkwayNodeSchema(BaseModel):
+    id: str
+    name: str
+    kind: NodeKind = 'waypoint'
+    latitude: float
+    longitude: float
+    building_name: Optional[str] = None
+    college_code: Optional[str] = None
+    office_code: Optional[str] = None
+    description: Optional[str] = None
+
+
+class WalkwayEdgeSchema(BaseModel):
+    source_id: str
+    target_id: str
+    distance_m: float = Field(ge=0)
+    bidirectional: bool = True
+
+
+class GraphSnap(BaseModel):
+    """Where raw GPS was snapped onto the walkable graph."""
+    kind: Literal['node', 'edge']
+    point: Coordinate
+    offset_meters: float = 0.0
+    bearing_deg: Optional[float] = Field(default=None, ge=0, lt=360)
+    node_id: Optional[str] = None
+    edge_source_id: Optional[str] = None
+    edge_target_id: Optional[str] = None
+
+
+class RouteSegment(BaseModel):
+    """One ordered route entry. `distance_m`/`bearing_deg` describe the incoming
+    segment from the previous entry; `remaining_distance_m` is total remaining
+    distance to the destination along the route."""
+    index: int
+    node_id: str
+    kind: NodeKind = 'waypoint'
+    name: str
+    coordinates: Coordinate
+    distance_m: float = Field(default=0, ge=0)
+    bearing_deg: Optional[float] = Field(default=None, ge=0, lt=360)
+    remaining_distance_m: float = Field(default=0, ge=0)
+    building_name: Optional[str] = None
+    college_code: Optional[str] = None
+    office_code: Optional[str] = None
+    description: Optional[str] = None
+
+
+class RoutePlan(RouteResponse):
+    destination: Coordinate
+    target_node_id: str
+    start_snap: GraphSnap
+    total_distance_m: float
+    total_remaining_distance_m: float
+    segments: List[RouteSegment]

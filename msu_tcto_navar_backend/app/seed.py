@@ -1,6 +1,7 @@
 from typing import List
 from .database import Base, engine, SessionLocal
 from .models import POI, WalkwayNode, WalkwayEdge
+from .graph import BUILDING_ENTRANCE_KIND, WAYPOINT_KIND
 from .spatial import compute_haversine
 
 SEED_POIS: List[dict] = [
@@ -27,7 +28,7 @@ SEED_POIS: List[dict] = [
         "name": "ICTO & Chancellor's Office",
         "building": "Administration Building",
         "category": "Administrative Offices",
-        "floor": "Ground Floor",
+        "floor": "2nd Floor",
         "zone": "Main Campus Zone",
         "coordinates": {"lat": 5.038223611352138, "lng": 119.74359740525951},
     },
@@ -154,22 +155,58 @@ NODE_NAMES: dict[str, str] = {
 }
 
 
+# Typed building-entrance metadata; existing coordinates are never modified.
+BUILDING_ENTRANCE_NODES = {
+    "N_REG": ("Administrative Building", None, "REG", "Campus Registrar"),
+    "N_CASS": ("CASS Building", "CASS", None, "College of Arts and Sciences / College of Mathematical Sciences"),
+    "N_CBAM": ("CBAM Building", "CBAM", None, "College of Business, Accountancy and Management"),
+    "N_COED": ("COED Building", "COED", None, "College of Education"),
+    "N_ICTO": ("Administration Building", None, "ICTO", "ICTO & Chancellor"),
+    "N_ACAD": ("Academic Complex", "ACAD", None, "Academic Complex entrance for CIAS and CCS"),
+    "N_LAW": ("Law Building", "COL", None, "College of Law"),
+    "N_COFEST": ("COFEST Complex", "COFEST", None, "College of Oceanography, Fisheries, Environmental Science, and Technology"),
+}
+
+
 def seed_database():
     Base.metadata.create_all(bind=engine)
-    from .catalog import migrate_gallery_columns, seed_gallery
+    from .catalog import migrate_gallery_columns, migrate_walkway_columns, seed_gallery
     migrate_gallery_columns(engine)
+    migrate_walkway_columns(engine)
     with SessionLocal() as db:
         if db.query(POI).count() == 0:
             for p in SEED_POIS:
                 coords = p['coordinates']
                 db.add(POI(**{k: v for k, v in p.items() if k != 'coordinates'}, latitude=coords['lat'], longitude=coords['lng']))
+        nodes = {}
         for node_id, (lat, lng) in NODE_COORDS.items():
-            if db.get(WalkwayNode, node_id) is None:
-                db.add(WalkwayNode(id=node_id, name=NODE_NAMES[node_id], latitude=lat, longitude=lng))
+            node = db.get(WalkwayNode, node_id)
+            meta = BUILDING_ENTRANCE_NODES.get(node_id)
+            if node is None:
+                node = WalkwayNode(id=node_id, name=NODE_NAMES[node_id], latitude=lat, longitude=lng,
+                                   kind=BUILDING_ENTRANCE_KIND if meta else WAYPOINT_KIND)
+                db.add(node)
+            nodes[node_id] = node
+            # Typed classification + metadata, additive only; never overwrite
+            # existing coordinates, names, or user-set values.
+            if not node.kind:
+                node.kind = BUILDING_ENTRANCE_KIND if meta else WAYPOINT_KIND
+            if meta is not None:
+                building_name, college_code, office_code, description = meta
+                if node.building_name is None:
+                    node.building_name = building_name
+                if node.college_code is None:
+                    node.college_code = college_code
+                if node.office_code is None:
+                    node.office_code = office_code
+                if node.description is None:
+                    node.description = description
         db.flush()
         for source, target in EDGES:
-            if db.get(WalkwayEdge, (source, target)) is None:
-                db.add(WalkwayEdge(source_id=source, target_id=target, distance_meters=compute_haversine(*NODE_COORDS[source], *NODE_COORDS[target])))
+            if db.get(WalkwayEdge, (source, target)) is None and db.get(WalkwayEdge, (target, source)) is None:
+                a, b = nodes[source], nodes[target]
+                db.add(WalkwayEdge(source_id=source, target_id=target,
+                                   distance_meters=compute_haversine(a.latitude, a.longitude, b.latitude, b.longitude)))
         db.flush()
         seed_gallery(db, POI)
         db.commit()

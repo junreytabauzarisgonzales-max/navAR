@@ -24,9 +24,17 @@ class WalkwayNode(Base):
     name = Column(String, nullable=False)
     latitude = Column(Float, nullable=False)
     longitude = Column(Float, nullable=False)
+    # Typed node kinds (NAvSU-style): 'waypoint' vs 'building_entrance'.
+    kind = Column(String, nullable=False, default='waypoint')
+    # Building metadata for typed nodes; never overwrites existing coordinates.
+    building_name = Column(String, nullable=True)
+    college_code = Column(String, nullable=True)
+    office_code = Column(String, nullable=True)
+    description = Column(String, nullable=True)
 
 class WalkwayEdge(Base):
     __tablename__ = 'walkway_edges'
     source_id = Column(String, ForeignKey('walkway_nodes.id'), primary_key=True)
     target_id = Column(String, ForeignKey('walkway_nodes.id'), primary_key=True)
+    # Bidirectional walkable edge; Haversine-verified distance in meters.
     distance_meters = Column(Float, nullable=False)

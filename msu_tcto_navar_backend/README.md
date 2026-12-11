@@ -40,12 +40,31 @@ Copy `.env.example` to `.env` if you want to override the defaults below. The ba
 | `GET`  | `/api/v1/pois/{poi_id}`| Single POI (`404` if missing) |
 | `GET`  | `/api/v1/zones`        | Zone names with POI counts |
 | `GET`  | `/api/v1/route`        | GPS-to-POI route over persisted walkway edges |
+| `GET`  | `/route`, `/api/v1/route/plan` | Aliases for the same route response |
+| `GET`  | `/api/v1/reroute`      | Recalculate from `current_lat` and `current_lng` |
 | `GET`  | `/api/v1/path`         | Shortest walkway path between node IDs |
+| `GET`  | `/api/v1/graph/nodes` and `/api/v1/graph/edges` | Typed campus nodes and bidirectional links |
 
-Routes return `turn_instructions` with cardinal directions. Walking time is
-distance / 80 metres per minute. Startup seeds 11 walkway nodes and 12 edges
-alongside the existing POIs. See [implementation notes](../IMPLEMENTATION_NOTES.md)
-for graph geometry and map-source limitations.
+Routes accept `start_lat`, `start_lng`, and `destination_id`. GPS snaps to the
+nearest node or interior point on a walkway edge before Dijkstra runs. The
+existing `waypoints`, `turn_instructions`, and `total_distance_meters` fields
+remain available. The response also includes:
+
+- `start_snap`: snap kind, coordinates, node or edge IDs, and GPS approach
+  distance and bearing.
+- `segments`: ordered from the snapped point to the POI, with node IDs, node
+  kinds, coordinates, incoming `distance_m` and `bearing_deg`, and
+  `remaining_distance_m` after reaching each point. The first segment has zero
+  distance and a null bearing; co-located graph and destination points retain
+  their IDs but also have no bearing between them.
+- `total_remaining_distance_m`: GPS approach distance plus the walk to the
+  destination. Walking time uses 80 m/min.
+
+The 11 seeded walkway nodes and 12 links retain their original coordinates and
+topology. Startup fills missing type and building metadata without replacing
+saved coordinates or edge weights. Routes use the greater of a persisted
+edge weight and its Haversine distance; partial edge weights are prorated.
+See [implementation notes](../IMPLEMENTATION_NOTES.md) for map-source limits.
 
 `GET /api/v1/pois` query parameters:
 
@@ -76,6 +95,12 @@ python -m venv venv
 ```
 
 The API listens on `http://0.0.0.0:8000`.
+
+Example route from the Campus Registrar to COFEST:
+
+```powershell
+Invoke-RestMethod 'http://localhost:8000/route?start_lat=5.040085&start_lng=119.744344&destination_id=poi_11' | ConvertTo-Json -Depth 6
+```
 
 ## Docker
 

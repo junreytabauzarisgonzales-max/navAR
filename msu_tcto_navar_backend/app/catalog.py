@@ -28,6 +28,17 @@ PHOTOS = {
     'poi_11': ('cofest.jpg', 'COFEST Fisheries campus building', 'https://msutcto.edu.ph/programs/cofest'),
 }
 
+def migrate_walkway_columns(engine):
+    """Additive SQLite migration for typed walkway nodes; preserve coordinates/data."""
+    columns = {c['name'] for c in inspect(engine).get_columns('walkway_nodes')}
+    with engine.begin() as connection:
+        for name, sql_type in (('kind', 'VARCHAR'), ('building_name', 'VARCHAR'),
+                               ('college_code', 'VARCHAR'), ('office_code', 'VARCHAR'),
+                               ('description', 'VARCHAR')):
+            if name not in columns:
+                connection.execute(text(f'ALTER TABLE walkway_nodes ADD COLUMN {name} {sql_type}'))
+
+
 def migrate_gallery_columns(engine):
     """Additive SQLite migration; preserve existing POIs and edited metadata."""
     columns = {c['name'] for c in inspect(engine).get_columns('pois')}
