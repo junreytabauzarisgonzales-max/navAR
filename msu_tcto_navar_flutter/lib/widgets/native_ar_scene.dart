@@ -4,9 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
-import '../models/poi_model.dart';
+import '../services/ar_chevron_model.dart';
 import '../services/ar_guidance_math.dart';
 import '../services/ar_model.dart';
+import 'ar_chevron_overlay.dart';
+import 'camera_guidance_view.dart';
 
 bool get supportsNativeAr =>
     !kIsWeb &&
@@ -18,20 +20,25 @@ class NativeArScene extends StatefulWidget {
       {super.key,
       required this.position,
       required this.nextPoint,
-      required this.poi,
+      required this.destination,
       required this.onFrame,
       required this.recalibration,
+      required this.segmentStart,
+      required this.guidanceWarning,
       this.deviceHeading,
-      this.waypoints,
+      this.overlayPadding =
+          const EdgeInsets.fromLTRB(24, 205, 24, 170),
       this.arrived = false});
   final Position position;
+  final LatLng? segmentStart;
   final LatLng? nextPoint;
-  final Poi poi;
+  final LatLng destination;
   final ValueChanged<Map<String, dynamic>> onFrame;
   final int recalibration;
   final bool arrived;
   final double? deviceHeading;
-  final List<LatLng>? waypoints;
+  final String? guidanceWarning;
+  final EdgeInsets overlayPadding;
   @override
   State<NativeArScene> createState() => NativeArSceneState();
 }
@@ -40,6 +47,7 @@ class NativeArSceneState extends State<NativeArScene> {
   MethodChannel? _channel;
   Map<String, dynamic>? _models;
   String? _modelError;
+  bool _routeChevronsVisible = false;
   @override
   void initState() {
     super.initState();
@@ -48,14 +56,11 @@ class NativeArSceneState extends State<NativeArScene> {
 
   Future<void> _loadModel() async {
     try {
-      final models = await Future.wait([
-        ArModel.load('assets/models/arrow_3d.gltf'),
-        ArModel.load('assets/models/location_pin_3d.gltf'),
-      ]);
+      final pin = await ArModel.load('assets/models/location_pin_3d.gltf');
       if (!mounted) return;
       setState(() => _models = {
-            'arrowModel': models[0].primitives,
-            'pinModel': models[1].primitives
+            'arrowModel': arChevronModel.primitives,
+            'pinModel': pin.primitives
           });
     } catch (_) {
       if (!mounted) return;
@@ -65,10 +70,18 @@ class NativeArSceneState extends State<NativeArScene> {
     }
   }
 
-  Map<String, dynamic> get _packet {
-    final user = LatLng(widget.position.latitude, widget.position.longitude);
+  LatLng get _user => LatLng(widget.position.latitude, widget.position.longitude);
+
+  double get _bearing {
     final next = widget.nextPoint;
-    const distance = Distance();
+    return next == null ? 0 : const Distance().bearing(_user, next) % 360;
+  }
+
+  Map<String, dynamic> get _packet {
+    final user = _user;
+    final chevrons = widget.arrived
+        ? const <GroundArrow>[]
+        : nearbyRouteChevrons(user, widget.segmentStart, widget.nextPoint);
     return {
       'arrived': widget.arrived,
       'lat': user.latitude,
@@ -76,26 +89,25 @@ class NativeArSceneState extends State<NativeArScene> {
       'accuracy': widget.position.accuracy,
       if (widget.deviceHeading != null) 'deviceHeading': widget.deviceHeading,
       'timestamp': widget.position.timestamp.millisecondsSinceEpoch,
-      'bearing':
-          next == null ? 0.0 : (distance.bearing(user, next) + 360) % 360,
-      'arrows': next == null ? [] : _routeArrows(user, next),
+      'bearing': _bearing,
+      'arrows': [for (final chevron in chevrons) chevron.toJson()],
       'destination': {
-        'lat': widget.poi.position.latitude,
-        'lng': widget.poi.position.longitude
+        'lat': widget.destination.latitude,
+        'lng': widget.destination.longitude
       },
     };
   }
-
-  List<Map<String, double>> _routeArrows(LatLng user, LatLng next) =>
-      waypointArrows(widget.waypoints ?? [next, widget.poi.position])
-          .map((arrow) => arrow.toJson())
-          .toList();
 
   void _created(int id) {
     _channel = MethodChannel('msutcto/campus_ar/$id');
     _channel!.setMethodCallHandler((call) async {
       if (mounted && call.method == 'frame' && call.arguments is Map) {
-        widget.onFrame(Map<String, dynamic>.from(call.arguments as Map));
+        final frame = Map<String, dynamic>.from(call.arguments as Map);
+        final visible = frame['tracking'] == true && frame['arrowVisible'] == true;
+        if (visible != _routeChevronsVisible) {
+          setState(() => _routeChevronsVisible = visible);
+        }
+        widget.onFrame(frame);
       }
     });
     _update();
@@ -124,11 +136,18 @@ class NativeArSceneState extends State<NativeArScene> {
   @override
   void didUpdateWidget(NativeArScene oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.nextPoint != widget.nextPoint ||
+        oldWidget.segmentStart != widget.segmentStart ||
+        oldWidget.destination != widget.destination ||
+        oldWidget.recalibration != widget.recalibration) {
+      _routeChevronsVisible = false;
+    }
     // Native frame callbacks redraw labels, not the geographic input packet.
     if (oldWidget.position != widget.position ||
         oldWidget.nextPoint != widget.nextPoint ||
+        oldWidget.destination != widget.destination ||
         oldWidget.deviceHeading != widget.deviceHeading ||
-        oldWidget.waypoints != widget.waypoints ||
+        oldWidget.segmentStart != widget.segmentStart ||
         oldWidget.arrived != widget.arrived) {
       _update();
     }
@@ -150,20 +169,39 @@ class NativeArSceneState extends State<NativeArScene> {
           child:
               Text(_modelError!, style: const TextStyle(color: Colors.white)));
     }
-    if (_models == null) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    if (defaultTargetPlatform == TargetPlatform.android) {
-      return AndroidView(
-          viewType: campusArViewType,
-          creationParams: {..._packet, ..._models!},
-          creationParamsCodec: const StandardMessageCodec(),
-          onPlatformViewCreated: _created);
-    }
-    return UiKitView(
-        viewType: campusArViewType,
-        creationParams: {..._packet, ..._models!},
-        creationParamsCodec: const StandardMessageCodec(),
-        onPlatformViewCreated: _created);
+    final models = _models;
+    final yaw = relativeYaw(_bearing, widget.deviceHeading ?? 0);
+    return Stack(fit: StackFit.expand, children: [
+      if (models != null)
+        if (defaultTargetPlatform == TargetPlatform.android)
+          AndroidView(
+              viewType: campusArViewType,
+              creationParams: {..._packet, ...models},
+              creationParamsCodec: const StandardMessageCodec(),
+              onPlatformViewCreated: _created)
+        else
+          UiKitView(
+              viewType: campusArViewType,
+              creationParams: {..._packet, ...models},
+              creationParamsCodec: const StandardMessageCodec(),
+              onPlatformViewCreated: _created)
+      else
+        const SizedBox.expand(),
+      if (!_routeChevronsVisible && !widget.arrived && widget.nextPoint != null)
+        Positioned.fill(
+            top: widget.overlayPadding.top,
+            bottom: widget.overlayPadding.bottom,
+            left: widget.overlayPadding.left,
+            right: widget.overlayPadding.right,
+            child: IgnorePointer(
+                child: CameraGuidanceOverlay(
+                     yaw: yaw,
+                     directionCue: ArChevronOverlay(yaw: yaw),
+                    warning: widget.guidanceWarning ??
+                        (widget.deviceHeading == null
+                            ? 'Waiting for compass. Follow the mini-map.'
+                            : null),
+                    arrived: false))),
+    ]);
   }
 }

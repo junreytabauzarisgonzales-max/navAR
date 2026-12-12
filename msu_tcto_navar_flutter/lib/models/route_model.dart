@@ -15,6 +15,8 @@ class RouteModel {
   final List<LatLng> waypoints;
   final List<String> turnInstructions;
 
+  LatLng? get arrivalPoint => waypoints.isEmpty ? null : waypoints.last;
+
   factory RouteModel.fromJson(Map<String, dynamic> json) {
     final rawWaypoints = json['waypoints'] as List<dynamic>? ?? const [];
     final rawInstructions = (json['turn_instructions'] ??

@@ -103,7 +103,8 @@ private class CampusArView: NSObject, FlutterPlatformView, ARSCNViewDelegate, AR
         lock.lock(); defer { lock.unlock() }
         let p = packet
         guard case .normal = frame.camera.trackingState else { groundNode?.isHidden = true; report(time, status: "Move slowly to restore AR tracking", tracking: false); return }
-        guard value(p, "accuracy") <= 10 else { groundNode?.isHidden = true; report(time, status: "Waiting for GPS accuracy within 10 m", tracking: false); return }
+        let accuracy = value(p, "accuracy")
+        guard accuracy > 0, accuracy <= 10 else { groundNode?.isHidden = true; report(time, status: "Waiting for GPS accuracy within 10 m", tracking: false); return }
         guard Date().timeIntervalSince1970 * 1000 - value(p, "timestamp") <= 15000 else { groundNode?.isHidden = true; report(time, status: "Waiting for a fresh GPS fix", tracking: false); return }
         let camera = frame.camera.transform
         if groundAnchor == nil {
@@ -130,14 +131,26 @@ private class CampusArView: NSObject, FlutterPlatformView, ARSCNViewDelegate, AR
         while arrows.count > points.count { arrows.removeLast().removeFromParentNode() }
         let bearing = value(p,"bearing")
         for (index, point) in points.enumerated() {
-            arrows[index].simdPosition = world(value(point,"lat"), value(point,"lng"), 0.035)
+            arrows[index].opacity = CGFloat((point["opacity"] as? NSNumber)?.doubleValue ?? 1)
+            let hoverHeight = Float(0.95 + 0.07 * sin(time * 2.5 - Double(index) * 0.35))
+            arrows[index].simdPosition = world(value(point,"lat"), value(point,"lng"), hoverHeight)
             arrows[index].simdOrientation = simd_quatf(angle: -Float(value(point,"bearing") * .pi / 180), axis: SIMD3(0,1,0))
         }
         let dest = p["destination"] as? [String: Any] ?? [:]
         pin.simdPosition = world(value(dest,"lat"), value(dest,"lng"), 1.75)
         let forward = -SIMD3(camera.columns.2.x,camera.columns.2.y,camera.columns.2.z)
-        let heading = wrap(Double(atan2(forward.x,-forward.z)) * 180 / .pi)
-        // ARKit is north aligned; camera projection supplies the relative compass yaw.
+        let arrowVisible = arrows.contains { arrow in
+            guard arrow.opacity > 0, !arrow.childNodes.isEmpty else { return false }
+            let center = arrow.worldPosition
+            let projected = scene.projectPoint(center)
+            let delta = SIMD3(center.x-camera.columns.3.x,center.y-camera.columns.3.y,center.z-camera.columns.3.z)
+            return simd_dot(delta,forward)>0 && projected.z>=0 && projected.z<=1 &&
+                projected.x>=0 && Double(projected.x)<=Double(scene.bounds.width) &&
+                projected.y>=0 && Double(projected.y)<=Double(scene.bounds.height)
+        }
+        let heading = (p["deviceHeading"] as? NSNumber)?.doubleValue
+            ?? wrap(Double(atan2(forward.x,-forward.z)) * 180 / .pi)
+        // ARKit remains north aligned for world anchors; use fused yaw for HUD guidance.
         pin.simdOrientation = simd_quatf(angle: Float(time.truncatingRemainder(dividingBy: 16) * 2 * .pi / 16), axis: SIMD3(0,1,0))
         let arrived = p["arrived"] as? Bool ?? false
         let pulse = Float(0.5 + 0.5 * sin(time * 3))
@@ -155,7 +168,7 @@ private class CampusArView: NSObject, FlutterPlatformView, ARSCNViewDelegate, AR
         let delta = SIMD3(label.x-camera.columns.3.x,label.y-camera.columns.3.y,label.z-camera.columns.3.z)
         let inFront = simd_dot(delta,forward)>0 && projected.z>=0 && projected.z<=1
         let screen: [Double]? = inFront && scene.bounds.width>0 && scene.bounds.height>0 ? [Double(projected.x)/Double(scene.bounds.width),Double(projected.y)/Double(scene.bounds.height)] : nil
-        report(time, status: "Ground tracking · GPS aligned", tracking: true, screen: screen, heading: heading, bearing: bearing)
+        report(time, status: "Ground tracking · GPS aligned", tracking: true, screen: screen, heading: heading, bearing: bearing, arrowVisible: arrowVisible)
     }
     func world(_ lat: Double, _ lng: Double, _ y: Float) -> SIMD3<Float> {
         guard let origin = origin else { return .zero }
@@ -183,9 +196,9 @@ private class CampusArView: NSObject, FlutterPlatformView, ARSCNViewDelegate, AR
         }
         return root
     }
-    func report(_ time: TimeInterval, status: String, tracking: Bool, screen: [Double]? = nil, heading: Double? = nil, bearing: Double = 0) {
+    func report(_ time: TimeInterval, status: String, tracking: Bool, screen: [Double]? = nil, heading: Double? = nil, bearing: Double = 0, arrowVisible: Bool = false) {
         guard time-lastEvent>=0.1 else { return }; lastEvent=time
-        var data: [String: Any] = ["status":status,"tracking":tracking]
+        var data: [String: Any] = ["status":status,"tracking":tracking,"arrowVisible":arrowVisible]
         data["screen"] = screen.map { $0 as Any } ?? NSNull()
         if let heading = heading { data["deviceHeading"]=heading; data["relativeYaw"]=wrap(bearing-heading) }
         emit(data)

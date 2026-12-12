@@ -3,6 +3,42 @@ import 'package:latlong2/latlong.dart';
 import 'package:msu_tcto_navar_flutter/services/ar_guidance_math.dart';
 
 void main() {
+  const distance = Distance(roundResult: false);
+  const start = LatLng(5.039, 119.744);
+
+  test('a long segment gets four hover cues centered on the walkway', () {
+    final corner = distance.offset(start, 120, 0);
+    final onRoute = distance.offset(start, 30, 0);
+    final user = distance.offset(onRoute, 3, 90);
+    final trail = nearbyRouteChevrons(user, start, corner);
+    expect(trail, hasLength(4));
+    for (var i = 0; i < trail.length; i++) {
+      final arrow = trail[i];
+      expect(arrow.position.longitude, closeTo(start.longitude, 1e-8));
+      expect(distance(onRoute, arrow.position), closeTo(2.5 + i * 2, .05));
+      expect(arrow.bearing, closeTo(0, .01));
+    }
+    expect(nearbyRouteChevrons(distance.offset(onRoute, 12, 90), start, corner),
+        isEmpty);
+  });
+
+  test('the trail shortens before a turn and rotates onto the next segment', () {
+    final corner = distance.offset(start, 20, 0);
+    final end = distance.offset(corner, 30, 90);
+    final beforeCorner = distance.offset(start, 16, 0);
+    final incoming = nearbyRouteChevrons(beforeCorner, start, corner).single;
+    expect(incoming.position.latitude, lessThan(corner.latitude));
+    expect(incoming.position.longitude, closeTo(corner.longitude, 1e-8));
+    expect(incoming.bearing, closeTo(0, .01));
+    final justBefore = distance.offset(corner, 1, 180);
+    final lastCue = nearbyRouteChevrons(justBefore, start, corner).single;
+    expect(distance(lastCue.position, corner), closeTo(.45, .05));
+    final outgoing = nearbyRouteChevrons(corner, corner, end);
+    expect(outgoing, hasLength(4));
+    expect(outgoing.first.bearing, closeTo(90, .01));
+    expect(nearbyRouteChevrons(corner, corner, corner), isEmpty);
+    expect(nearbyRouteChevrons(corner, null, end), isEmpty);
+  });
   test('Relative yaw and yaw SLERP cross north by the shortest arc', () {
     expect(relativeYaw(5, 355), 10);
     expect(relativeYaw(355, 5), 350);

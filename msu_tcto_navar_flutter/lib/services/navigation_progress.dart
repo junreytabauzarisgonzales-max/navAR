@@ -14,6 +14,9 @@ class NavigationProgress {
   LatLng? get nextPoint => route.waypoints.isEmpty
       ? null
       : route.waypoints[nextWaypoint.clamp(0, route.waypoints.length - 1)];
+  LatLng? get segmentStart => nextWaypoint > 0 && route.waypoints.length > 1
+      ? route.waypoints[nextWaypoint - 1]
+      : null;
 
   void update(LatLng position, double accuracy) {
     final points = route.waypoints;

@@ -145,10 +145,12 @@ class CameraGuidanceOverlay extends StatelessWidget {
       {super.key,
       required this.yaw,
       required this.warning,
-      required this.arrived});
+      required this.arrived,
+      this.directionCue});
   final double yaw;
   final String? warning;
   final bool arrived;
+  final Widget? directionCue;
   @override
   Widget build(BuildContext context) => Center(
       child: arrived
@@ -165,5 +167,6 @@ class CameraGuidanceOverlay extends StatelessWidget {
                       textAlign: TextAlign.center,
                       style: const TextStyle(color: Colors.white)))
               : FittedBox(
-                  fit: BoxFit.contain, child: CameraModelArrow(yaw: yaw)));
+                  fit: BoxFit.scaleDown,
+                  child: directionCue ?? CameraModelArrow(yaw: yaw)));
 }

@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 import 'package:latlong2/latlong.dart';
 
+const arChevronCount = 4;
+
 double relativeYaw(double target, double device) =>
     (target - device + 360) % 360;
 
@@ -11,11 +13,37 @@ double slerpYaw(double current, double target, double amount) {
 }
 
 class GroundArrow {
-  const GroundArrow(this.position, this.bearing);
+  const GroundArrow(this.position, this.bearing, {this.opacity = 1});
   final LatLng position;
   final double bearing;
-  Map<String, double> toJson() =>
-      {'lat': position.latitude, 'lng': position.longitude, 'bearing': bearing};
+  final double opacity;
+  Map<String, double> toJson() => {
+        'lat': position.latitude,
+        'lng': position.longitude,
+        'bearing': bearing,
+        'opacity': opacity,
+      };
+}
+
+/// Place a short trail on the active walkway, with room for each chevron's tip
+/// before the turn. Project GPS onto the segment to keep cues on the walkway.
+List<GroundArrow> nearbyRouteChevrons(LatLng user, LatLng? start, LatLng? end) {
+  if (start == null || end == null || start == end) return const [];
+  const distance = Distance(roundResult: false);
+  final length = distance(start, end);
+  final bearing = distance.bearing(start, end);
+  final angle = (distance.bearing(start, user) - bearing) * math.pi / 180;
+  final along = (distance(start, user) * math.cos(angle)).clamp(0.0, length);
+  final projected = distance.offset(start, along, bearing);
+  final remaining = length - along;
+  if (remaining < .8 || distance(user, projected) > 8) return const [];
+  final limit = remaining - .45;
+  final first = math.min(2.5, limit);
+  return [
+    for (var i = 0; i < arChevronCount && first + i * 2 <= limit; i++)
+      GroundArrow(distance.offset(start, along + first + i * 2, bearing),
+          bearing % 360),
+  ];
 }
 
 /// One outgoing arrow at each remaining intermediate route node.

@@ -19,6 +19,7 @@ dependencies:
   campus_ar:
     path: plugins/campus_ar
   dio: ^5.7.0
+  vector_math: ^2.2.0
   cupertino_icons: ^1.0.6
 
 dev_dependencies:

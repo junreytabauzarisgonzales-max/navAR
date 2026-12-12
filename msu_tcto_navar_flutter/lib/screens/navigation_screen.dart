@@ -2,7 +2,6 @@ import 'dart:async';
 import 'package:flutter_compass/flutter_compass.dart';
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
@@ -18,7 +17,9 @@ import '../widgets/floating_destination_card.dart';
 import '../widgets/native_ar_scene.dart';
 import '../services/navigation_mode.dart';
 import '../widgets/camera_direction_arrow.dart';
+import '../widgets/campus_route_minimap.dart';
 import '../services/ar_guidance_math.dart';
+import '../services/navigation_sensor_fusion.dart';
 
 class NavigationScreen extends StatefulWidget {
   const NavigationScreen(
@@ -36,12 +37,14 @@ class NavigationScreen extends StatefulWidget {
 class _NavigationScreenState extends State<NavigationScreen>
     with WidgetsBindingObserver {
   CameraController? _camera;
+  final _sensors = NavigationSensorFusion();
   Future<void>? _cameraOpening;
   StreamSubscription<Position>? _location;
   late NavigationProgress _progress;
   late RouteModel _route;
   bool _rerouting = false;
   bool _detailsExpanded = false;
+  bool _showMinimap = true;
   late Position _position;
   late final ValueNotifier<Position> _destinationPosition;
   GuidanceMode _mode = GuidanceMode.map;
@@ -60,10 +63,11 @@ class _NavigationScreenState extends State<NavigationScreen>
   int _cameraRequest = 0;
   StreamSubscription<CompassEvent>? _compass;
   Timer? _sensorTimer;
-  double? _deviceHeading, _headingAccuracy;
+  double? _deviceHeading;
   DateTime? _headingTime;
   bool _foreground = true;
   CameraDirection? _direction;
+  LatLng get _arrivalPoint => _route.arrivalPoint ?? widget.poi.position;
 
   double get _relativeAngle =>
       relativeYaw(_progress.bearing, _deviceHeading ?? 0);
@@ -85,11 +89,7 @@ class _NavigationScreenState extends State<NavigationScreen>
     }
     if (_deviceHeading == null ||
         _headingTime == null ||
-        now.difference(_headingTime!).inSeconds > 5 ||
-        _headingAccuracy == null ||
-        !_headingAccuracy!.isFinite ||
-        _headingAccuracy! < 0 ||
-        _headingAccuracy! > 25) {
+        now.difference(_headingTime!).inSeconds > 5) {
       return 'Compass unavailable or inaccurate. Move away from metal, move your phone in a figure eight, or use Map view.';
     }
     if (_progress.nextPoint == null) return 'No route waypoint. Use Map view.';
@@ -102,24 +102,18 @@ class _NavigationScreenState extends State<NavigationScreen>
     WidgetsBinding.instance.addObserver(this);
     _route = widget.route;
     _progress = NavigationProgress(_route);
-    _position = widget.initialPosition;
+    _position =
+        _sensors.updatePosition(widget.initialPosition) ?? widget.initialPosition;
+    FlutterCompass.updateLocation(_position.latitude, _position.longitude,
+        altitude: _position.altitude);
     _destinationPosition = ValueNotifier(_position);
     _refreshArAvailability();
     _compass = FlutterCompass.events?.listen((event) {
       if (!mounted || !_foreground) return;
-      // Android already adjusts heading for the phone's tilt; its
-      // headingForCameraMode field is an unused zero placeholder.
-      final heading = defaultTargetPlatform == TargetPlatform.iOS
-          ? event.headingForCameraMode ?? event.heading
-          : event.heading;
+      final now = DateTime.now();
       setState(() {
-        _deviceHeading = heading == null || !heading.isFinite
-            ? null
-            : _deviceHeading == null
-                ? heading
-                : slerpYaw(_deviceHeading!, heading, .25);
-        _headingAccuracy = event.accuracy;
-        _headingTime = DateTime.now();
+        _deviceHeading = _sensors.updateHeading(event, now);
+        _headingTime = _deviceHeading == null ? null : now;
         _updateDirection();
       });
     }, onError: (Object error) {
@@ -147,8 +141,12 @@ class _NavigationScreenState extends State<NavigationScreen>
     _location = Geolocator.getPositionStream(
             locationSettings: const LocationSettings(
                 accuracy: LocationAccuracy.high, distanceFilter: 0))
-        .listen((position) {
-      if (!mounted) return;
+        .listen((sample) {
+      if (!mounted || !_foreground) return;
+      final position = _sensors.updatePosition(sample);
+      if (position == null) return;
+      FlutterCompass.updateLocation(position.latitude, position.longitude,
+          altitude: position.altitude);
       setState(() {
         _position = position;
         _gpsError = null;
@@ -181,6 +179,8 @@ class _NavigationScreenState extends State<NavigationScreen>
     if (state == AppLifecycleState.inactive ||
         state == AppLifecycleState.paused) {
       _foreground = false;
+      _sensors.reset();
+      _deviceHeading = null;
       _headingTime = null;
       _poorGuidanceSince = null;
       ++_cameraRequest;
@@ -367,7 +367,7 @@ class _NavigationScreenState extends State<NavigationScreen>
 
   double _destinationDistance(Position position) =>
       const Distance(roundResult: false)(
-          LatLng(position.latitude, position.longitude), widget.poi.position);
+          LatLng(position.latitude, position.longitude), _arrivalPoint);
 
   void _checkArrival() {
     if (!mounted ||
@@ -499,6 +499,8 @@ class _NavigationScreenState extends State<NavigationScreen>
   Widget build(BuildContext context) {
     final camera = _camera;
     final arrived = _progress.arrived && !_uncertainDestination(_position);
+    final user = LatLng(_position.latitude, _position.longitude);
+    final warning = _guidanceWarning;
     final media = MediaQuery.of(context);
     final detailsHeight = (media.size.height * .28).clamp(60.0, 210.0);
     final topInset = media.padding.top + 74;
@@ -506,21 +508,15 @@ class _NavigationScreenState extends State<NavigationScreen>
     final arrowTop = (topInset + (_detailsExpanded ? detailsHeight : 0) + 132)
         .clamp(0.0,
             (media.size.height - bottomInset - 1).clamp(0.0, double.infinity));
-    final direction = _arView
-        ? (_arTracking ? _arDirection?.label ?? 'Tracking' : 'Scanning')
-        : _guidanceWarning == null
+    final direction = _arView && _arTracking && _arDirection != null
+        ? _arDirection!.label
+        : warning == null
             ? _direction?.label ?? 'Waiting'
             : 'Use map';
     final instruction = arrived
         ? 'You have arrived at ${widget.poi.name}'
-        : _cameraView
-            ? (_arView
-                ? (_arTracking
-                    ? '${_arDirection?.label ?? 'Follow arrows'} - toward the next waypoint'
-                    : 'Scan the ground, or choose Camera or Map')
-                : _guidanceWarning == null
-                    ? '${_direction?.label ?? 'Waiting'} - toward the next waypoint'
-                    : 'Use Map while sensor accuracy recovers')
+        : _cameraView && warning == null
+            ? '$direction - toward the next waypoint'
             : _progress.instruction;
     return Scaffold(
         backgroundColor: const Color(0xFF0D1418),
@@ -530,7 +526,7 @@ class _NavigationScreenState extends State<NavigationScreen>
                 child: RouteFollowingMap(
                     route: _route,
                     position: _position,
-                    destination: widget.poi.position,
+                     destination: _arrivalPoint,
                     nextWaypoint: _progress.nextWaypoint,
                     locationError: _gpsError != null,
                     recalculating: _rerouting,
@@ -543,10 +539,15 @@ class _NavigationScreenState extends State<NavigationScreen>
           else if (_arView)
             Positioned.fill(
                 child: NativeArScene(
-                    position: _position,
-                    nextPoint: _progress.nextPoint,
-                    poi: widget.poi,
-                    recalibration: _recalibration,
+                     position: _position,
+                     nextPoint: _gpsError == null ? _progress.nextPoint : null,
+                     segmentStart: _progress.segmentStart,
+                     destination: _arrivalPoint,
+                     arrived: arrived,
+                     recalibration: _recalibration,
+                     guidanceWarning: warning,
+                     overlayPadding: EdgeInsets.fromLTRB(20, arrowTop, 20, bottomInset),
+                     deviceHeading: warning == null ? _deviceHeading : null,
                     onFrame: _onArFrame))
           else if (camera != null && camera.value.isInitialized)
             Positioned.fill(child: Center(child: CameraPreview(camera))),
@@ -568,22 +569,22 @@ class _NavigationScreenState extends State<NavigationScreen>
                 bottom: bottomInset,
                 left: 20,
                 right: 20,
-                child: _arView
-                    ? const SizedBox()
-                    : camera == null
+                 child: _arView
+                     ? const SizedBox()
+                     : camera == null
                         ? const Center(
                             child: CircularProgressIndicator(
                                 color: AppColors.cyan))
-                        : _foreground &&
-                                !arrived &&
-                                _guidanceWarning == null &&
-                                _direction != null
-                            ? Center(
-                                child: FittedBox(
-                                    fit: BoxFit.scaleDown,
-                                    child: CameraDirectionArrow(
-                                        yaw: _relativeAngle,
-                                        direction: _direction!)))
+                         : _foreground &&
+                                 !arrived &&
+                                 warning == null &&
+                                 _direction != null
+                             ? Center(
+                                  child: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: CameraDirectionArrow(
+                                          yaw: _relativeAngle,
+                                          direction: _direction!)))
                             : const SizedBox()),
           ],
           Positioned(
@@ -636,7 +637,7 @@ class _NavigationScreenState extends State<NavigationScreen>
                               child: Text(
                                   _arView
                                       ? _arStatus
-                                      : _guidanceWarning ??
+                                       : warning ??
                                           'Follow the arrow to the next waypoint',
                                   style:
                                       const TextStyle(color: AppColors.cyan))),
@@ -663,13 +664,44 @@ class _NavigationScreenState extends State<NavigationScreen>
                     uncertain: _uncertainDestination(_position),
                     arrived: arrived,
                     onTap: _showDestinationDetails)),
-          if (_cameraView && !_arView && _guidanceWarning != null)
+           if (_cameraView && !_arView && warning != null)
             Positioned(
                 bottom: bottomInset + 8,
                 left: 16,
                 right: 16,
                 child: IgnorePointer(
-                    child: _overlayMessage(_guidanceWarning!, Colors.amber))),
+                     child: _overlayMessage(warning, Colors.amber))),
+           if (_cameraView)
+             Positioned(
+                 right: 12,
+                 bottom: bottomInset +
+                     (_modeNotice != null || (!_arView && warning != null)
+                         ? 88
+                         : 4),
+                 child: Column(
+                   crossAxisAlignment: CrossAxisAlignment.end,
+                   children: [
+                     if (_showMinimap)
+                       SizedBox(
+                         width: 140,
+                         height: 126,
+                         child: ClipRRect(
+                           borderRadius: BorderRadius.circular(12),
+                           child: CampusRouteMinimap(
+                             user: user,
+                              destination: _arrivalPoint,
+                             waypoints: _route.waypoints,
+                           ),
+                         ),
+                       ),
+                     IconButton.filledTonal(
+                       tooltip: _showMinimap ? 'Hide mini-map' : 'Show mini-map',
+                       onPressed: () =>
+                           setState(() => _showMinimap = !_showMinimap),
+                       icon: Icon(_showMinimap ? Icons.map : Icons.map_outlined),
+                     ),
+                   ],
+                 )),
           Positioned(
               left: 12,
               right: 12,

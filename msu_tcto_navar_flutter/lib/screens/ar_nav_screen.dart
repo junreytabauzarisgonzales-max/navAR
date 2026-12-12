@@ -1,10 +1,9 @@
 import 'dart:async';
 import 'dart:ui' show ImageFilter;
 import '../services/ar_guidance_math.dart';
-import '../services/camera_heading.dart';
+import '../services/navigation_sensor_fusion.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_compass/flutter_compass.dart';
-import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -16,6 +15,7 @@ import '../services/navigation_progress.dart';
 import '../services/route_location_matcher.dart';
 import '../widgets/native_ar_scene.dart';
 import '../widgets/camera_guidance_view.dart';
+import '../widgets/campus_route_minimap.dart';
 import '../widgets/navigation_mode_picker.dart';
 
 class ArNavScreen extends StatefulWidget {
@@ -33,10 +33,10 @@ class ArNavScreen extends StatefulWidget {
 
 class _ArNavScreenState extends State<ArNavScreen> with WidgetsBindingObserver {
   final _api = ApiService();
+  final _sensors = NavigationSensorFusion();
   final _cameraKey = GlobalKey<CameraGuidanceViewState>();
   final _nativeKey = GlobalKey<NativeArSceneState>();
   bool _switchingView = false;
-  final _map = MapController();
   late Position _position;
   late RouteModel _route;
   late NavigationProgress _progress;
@@ -45,7 +45,7 @@ class _ArNavScreenState extends State<ArNavScreen> with WidgetsBindingObserver {
   StreamSubscription<CompassEvent>? _compass;
   double? _heading;
   final _cameraYaw = ValueNotifier<double>(0);
-  bool _rerouting = false, _mapReady = false, _foreground = true;
+  bool _rerouting = false, _foreground = true;
   bool _arReady = false;
   GuidanceMode _mode = GuidanceMode.map;
   DateTime? _headingAt;
@@ -55,16 +55,18 @@ class _ArNavScreenState extends State<ArNavScreen> with WidgetsBindingObserver {
   int _revision = 0;
   String _status = 'Scan the ground to place walkway arrows';
   LatLng get _user => LatLng(_position.latitude, _position.longitude);
+  LatLng get _arrivalPoint => _route.arrivalPoint ?? widget.poi.position;
   bool get _arrived =>
+      _progress.arrived &&
       _position.accuracy > 0 &&
       _position.accuracy <= 10 &&
-      DateTime.now().difference(_position.timestamp).inSeconds <= 15 &&
-      const Distance(roundResult: false)(_user, widget.poi.position) <= 5;
+      DateTime.now().difference(_position.timestamp).inSeconds <= 15;
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _position = widget.initialPosition;
+    _position =
+        _sensors.updatePosition(widget.initialPosition) ?? widget.initialPosition;
     _setRoute(widget.route);
     FlutterCompass.updateLocation(_position.latitude, _position.longitude,
         altitude: _position.altitude);
@@ -74,10 +76,11 @@ class _ArNavScreenState extends State<ArNavScreen> with WidgetsBindingObserver {
     });
     _compass = FlutterCompass.events?.listen((event) {
       if (!mounted || !_foreground) return;
-      final heading = cameraHeadingFromEvent(event);
+      final now = DateTime.now();
+      final heading = _sensors.updateHeading(event, now);
       final availabilityChanged = (_heading == null) != (heading == null);
       _heading = heading;
-      _headingAt = heading == null ? null : DateTime.now();
+      _headingAt = heading == null ? null : now;
       if (heading != null) {
         _cameraYaw.value = relativeYaw(_progress.bearing, heading);
       }
@@ -112,6 +115,7 @@ class _ArNavScreenState extends State<ArNavScreen> with WidgetsBindingObserver {
         DateTime.now().difference(_position.timestamp).inSeconds > 15) {
       return 'Waiting for reliable GPS. Follow Map view until the signal improves.';
     }
+    if (_progress.nextPoint == null) return 'No route waypoint. Use Map view.';
     if (_heading == null ||
         _headingAt == null ||
         DateTime.now().difference(_headingAt!).inSeconds > 5) {
@@ -152,7 +156,6 @@ class _ArNavScreenState extends State<ArNavScreen> with WidgetsBindingObserver {
       }
       if (!mounted) return;
       setState(() {
-        if (_mode != mode) _mapReady = false;
         _mode = mode;
         _status = notice ??
             (mode == GuidanceMode.ar
@@ -181,8 +184,10 @@ class _ArNavScreenState extends State<ArNavScreen> with WidgetsBindingObserver {
         .toList());
   }
 
-  void _onPosition(Position position) {
+  void _onPosition(Position sample) {
     if (!mounted || !_foreground) return;
+    final position = _sensors.updatePosition(sample);
+    if (position == null) return;
     final previousWaypoint = _progress.nextWaypoint;
     setState(() {
       _position = position;
@@ -195,7 +200,6 @@ class _ArNavScreenState extends State<ArNavScreen> with WidgetsBindingObserver {
       _cameraYaw.value = relativeYaw(_progress.bearing, _heading!);
     }
     if (previousWaypoint != _progress.nextWaypoint) _refreshActiveRoute();
-    if (_mapReady) _map.move(_user, _map.camera.zoom);
     final match = _matcher.match(_user, position.accuracy, position.timestamp,
         now: DateTime.now(), expectedSegment: 0);
     if (!_arrived && match.reliable && match.distanceToRoute > 8) _reroute();
@@ -239,7 +243,13 @@ class _ArNavScreenState extends State<ArNavScreen> with WidgetsBindingObserver {
     if (!mounted) return;
     setState(() {
       _foreground = state == AppLifecycleState.resumed;
-      if (_foreground) _revision++;
+      if (_foreground) {
+        _revision++;
+      } else {
+        _sensors.reset();
+        _heading = null;
+        _headingAt = null;
+      }
     });
   }
 
@@ -250,50 +260,11 @@ class _ArNavScreenState extends State<ArNavScreen> with WidgetsBindingObserver {
     _sensorFreshness?.cancel();
     _gps?.cancel();
     _compass?.cancel();
-    _map.dispose();
     super.dispose();
   }
 
-  Widget _routeMap() => FlutterMap(
-          key: ValueKey(_mode),
-          mapController: _map,
-          options: MapOptions(
-              initialCenter: _user,
-              initialZoom: 18,
-              onMapReady: () => _mapReady = true,
-              interactionOptions:
-                  const InteractionOptions(flags: InteractiveFlag.none)),
-          children: [
-            TileLayer(
-                urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                userAgentPackageName: 'edu.msutcto.navar'),
-            PolylineLayer(polylines: [
-              Polyline(
-                  points: _route.waypoints,
-                  strokeWidth: 4,
-                  color: const Color(0xFF720044))
-            ]),
-            MarkerLayer(markers: [
-              Marker(
-                  point: widget.poi.position,
-                  width: 22,
-                  height: 22,
-                  child: const Icon(Icons.location_pin,
-                      color: Color(0xFFFFB300), size: 22)),
-              Marker(
-                  point: _user,
-                  width: 18,
-                  height: 18,
-                  child: const Icon(Icons.my_location,
-                      color: Colors.blue, size: 18))
-            ]),
-            const Align(
-                alignment: Alignment.bottomCenter,
-                child: ColoredBox(
-                    color: Colors.white70,
-                    child: Text('? OpenStreetMap',
-                        style: TextStyle(fontSize: 8)))),
-          ]);
+  Widget _routeMap() => CampusRouteMinimap(
+      user: _user, destination: _arrivalPoint, waypoints: _route.waypoints);
 
   Widget _glass(Widget child) => ClipRRect(
       borderRadius: BorderRadius.circular(16),
@@ -332,14 +303,13 @@ class _ArNavScreenState extends State<ArNavScreen> with WidgetsBindingObserver {
           NativeArScene(
               key: _nativeKey,
               position: _position,
-              nextPoint: _arrived ? null : _progress.nextPoint,
-              poi: widget.poi,
+              nextPoint: _arrived || _locationError ? null : _progress.nextPoint,
+              segmentStart: _progress.segmentStart,
+              destination: _arrivalPoint,
               recalibration: _revision,
-              deviceHeading: _heading,
+              guidanceWarning: _cameraWarning,
+              deviceHeading: _cameraWarning == null ? _heading : null,
               arrived: _arrived,
-              waypoints: _arrived
-                  ? const []
-                  : _route.waypoints.skip(_progress.nextWaypoint).toList(),
               onFrame: (frame) {
                 if (_switchingView || _mode != GuidanceMode.ar) return;
                 if (frame['error'] == true) {
@@ -359,7 +329,7 @@ class _ArNavScreenState extends State<ArNavScreen> with WidgetsBindingObserver {
               builder: (context, yaw, child) => CameraGuidanceView(
                   key: _cameraKey,
                   yaw: yaw,
-                  warning: _cameraWarning,
+                   warning: _cameraWarning,
                   arrived: _arrived,
                   onStatus: (status) {
                     if (mounted) setState(() => _status = status);
@@ -410,7 +380,9 @@ class _ArNavScreenState extends State<ArNavScreen> with WidgetsBindingObserver {
             bottom: 28,
             child: SafeArea(
                 child: _glass(Column(mainAxisSize: MainAxisSize.min, children: [
-              Text(_arrived ? 'YOU HAVE ARRIVED' : _progress.instruction,
+               Text(_arrived
+                       ? 'YOU HAVE ARRIVED'
+                       : _progress.instruction,
                   style: const TextStyle(color: Colors.white)),
               Text(_status,
                   style:

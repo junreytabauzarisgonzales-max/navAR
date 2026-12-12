@@ -196,11 +196,12 @@ private class CampusArView(private val activity: Activity, messenger: BinaryMess
             frame.transformCoordinates2d(Coordinates2d.OPENGL_NORMALIZED_DEVICE_COORDINATES,quad,Coordinates2d.TEXTURE_NORMALIZED,uv)
             glDisable(GL_DEPTH_TEST);glUseProgram(cameraProgram);attribute(cameraProgram,"p",quad,2);attribute(cameraProgram,"uv",uv,2)
             glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_EXTERNAL_OES,texture);glUniform1i(glGetUniformLocation(cameraProgram,"image"),0);glDrawArrays(GL_TRIANGLE_STRIP,0,4)
-            val camera=frame.camera;val p=packet;val bearing=number(p,"bearing");val device=(p["deviceHeading"] as? Number)?.toDouble() ?: heading
+            val camera=frame.camera;val p=packet;val bearing=number(p,"bearing")
+            val device=(p["deviceHeading"] as? Number)?.toDouble() ?: heading.takeIf { compassReliable }
             val status=when {
                 camera.trackingState!=TrackingState.TRACKING -> "Move slowly to restore AR tracking"
-                !compassReliable || device==null -> "Hold phone upright and calibrate compass"
-                number(p,"accuracy")>10 -> "Waiting for GPS accuracy within 10 m"
+                device==null -> "Hold phone upright and calibrate compass"
+                number(p,"accuracy").let { !it.isFinite() || it <= 0 || it > 10 } -> "Waiting for GPS accuracy within 10 m"
                 System.currentTimeMillis()-number(p,"timestamp").toLong()>15000 -> "Waiting for a fresh GPS fix"
                 else -> null
             }
@@ -222,13 +223,19 @@ private class CampusArView(private val activity: Activity, messenger: BinaryMess
             camera.getViewMatrix(view,0);camera.getProjectionMatrix(projection,0,.1f,10000f);Matrix.multiplyMM(vp,0,projection,0,view,0)
             glEnable(GL_DEPTH_TEST);glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA)
             val time=(System.nanoTime()-animationStart)/1e9
-            (p["arrows"] as? List<*> ?: emptyList<Any>()).forEach { raw ->
-                val point=raw as? Map<*,*> ?: return@forEach
+            var arrowVisible=false
+            (p["arrows"] as? List<*> ?: emptyList<Any>()).forEachIndexed { index, raw ->
+                val point=raw as? Map<*,*> ?: return@forEachIndexed
+                val opacity=(point["opacity"] as? Number)?.toFloat()?.coerceIn(0f,1f) ?: 1f
+                if (opacity <= 0f) return@forEachIndexed
                 // A -Z-facing model uses world yaw = -(geographic bearing + north registration).
                 // Camera projection then yields bearing - device heading, without applying heading twice.
                 val pointYaw=-Math.toRadians(wrap(number(point,"bearing")+northOffset!!))
                 val pointRotation=Pose.makeRotation(0f,sin(pointYaw/2).toFloat(),0f,cos(pointYaw/2).toFloat())
-                draw(arrowModel,world(number(point,"lat"),number(point,"lng"),.035f),pointRotation)
+                val hoverHeight=(.95 + .07 * sin(time * 2.5 - index * .35)).toFloat()
+                val position=world(number(point,"lat"),number(point,"lng"),hoverHeight)
+                draw(arrowModel,position,pointRotation,opacity=opacity)
+                if (project(position)?.all { it in 0.0..1.0 } == true && arrowModel.isNotEmpty()) arrowVisible=true
             }
             val dest=p["destination"] as? Map<*,*> ?: emptyMap<Any,Any>()
             val point=world(number(dest,"lat"),number(dest,"lng"),1.75f)
@@ -242,7 +249,7 @@ private class CampusArView(private val activity: Activity, messenger: BinaryMess
                 glDepthMask(true)
             }
             draw(pinModel,point,pinRotation,glow=if(arrived) .7f+.3f*pulse else 0f,scale=if(arrived) 1f+.04f*pulse else 1f)
-            report("Ground tracking · GPS aligned",true,project(floatArrayOf(point[0],point[1]+.9f,point[2])),device,bearing)
+            report("Ground tracking · GPS aligned",true,project(floatArrayOf(point[0],point[1]+.9f,point[2])),device,bearing,arrowVisible)
         } catch(e:Exception) { emit(mapOf("status" to "AR tracking unavailable: ${e.javaClass.simpleName}", "error" to true)) }
     }
     private fun world(lat:Double,lng:Double,y:Float):FloatArray {
@@ -251,7 +258,7 @@ private class CampusArView(private val activity: Activity, messenger: BinaryMess
     }
     private fun project(point:FloatArray):List<Double>? {
         val clip=FloatArray(4);Matrix.multiplyMV(clip,0,vp,0,floatArrayOf(point[0],point[1],point[2],1f),0)
-        if(clip[3]<=0) return null
+        if(clip[3]<=0 || abs(clip[2])>clip[3]) return null
         return listOf((clip[0]/clip[3]+1).toDouble()/2,(1-clip[1]/clip[3]).toDouble()/2)
     }
     private fun draw(parts:List<ModelPart>,point:FloatArray,rotation:Pose,opacity:Float = 1f,glow:Float=0f,scale:Float=1f) {
@@ -269,9 +276,9 @@ private class CampusArView(private val activity: Activity, messenger: BinaryMess
             glDrawArrays(GL_TRIANGLES,0,part.vertices.capacity()/3)
         }
     }
-    private fun report(status:String,tracking:Boolean,screen:List<Double>?,device:Double?,bearing:Double) {
+    private fun report(status:String,tracking:Boolean,screen:List<Double>?,device:Double?,bearing:Double,arrowVisible:Boolean=false) {
         val now=System.currentTimeMillis();if(now-lastEvent<100)return;lastEvent=now
-        emit(mapOf("status" to status,"tracking" to tracking,"screen" to screen,"deviceHeading" to device,"relativeYaw" to device?.let { wrap(bearing-it) }))
+        emit(mapOf("status" to status,"tracking" to tracking,"arrowVisible" to arrowVisible,"screen" to screen,"deviceHeading" to device,"relativeYaw" to device?.let { wrap(bearing-it) }))
     }
     private fun emit(data:Map<String,Any?>) {main.post {if(!disposed)channel.invokeMethod("frame",data)}}
     private fun attribute(program:Int,name:String,data:FloatBuffer,count:Int) {val location=glGetAttribLocation(program,name);data.position(0);glVertexAttribPointer(location,count,GL_FLOAT,false,0,data);glEnableVertexAttribArray(location)}

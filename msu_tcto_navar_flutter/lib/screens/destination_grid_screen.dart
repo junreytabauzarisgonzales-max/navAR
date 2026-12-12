@@ -1,11 +1,10 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:geolocator/geolocator.dart';
 import '../models/poi_model.dart';
 import '../core/config/app_config.dart';
 import '../services/api_service.dart';
 import '../services/destination_catalog.dart';
-import '../widgets/gps_stabilization_dialog.dart';
+import '../services/route_start_location.dart';
 import 'ar_nav_screen.dart';
 
 class DestinationGridScreen extends StatefulWidget {
@@ -22,7 +21,9 @@ class _DestinationGridScreenState extends State<DestinationGridScreen> {
   List<Poi> _pois = [];
   String _category = 'All';
   String? _error;
-  bool _loading = true, _opening = false;
+  bool _loading = true;
+  String? _openingStatus;
+  bool get _opening => _openingStatus != null;
   int _request = 0;
   @override
   void initState() {
@@ -48,7 +49,9 @@ class _DestinationGridScreenState extends State<DestinationGridScreen> {
     } catch (e) {
       if (mounted && request == _request) {
         setState(() {
-          _error = e.toString();
+          _error = e is ApiException
+              ? e.toString()
+              : 'Cannot load destinations. Please try again.';
           _loading = false;
         });
       }
@@ -57,36 +60,38 @@ class _DestinationGridScreenState extends State<DestinationGridScreen> {
 
   Future<void> _select(Poi poi) async {
     if (_opening) return;
-    setState(() => _opening = true);
-    final position = await showDialog<Position>(
-        context: context,
-        barrierDismissible: false,
-        builder: (dialogContext) => GpsStabilizationDialog(
-            onReady: (p) => Navigator.pop(dialogContext, p)));
-    if (!mounted) return;
-    if (position != null) {
-      try {
-        final route = await _api.getRoute(
-            startLat: position.latitude,
-            startLng: position.longitude,
-            destinationId: poi.id);
-        if (route.waypoints.isEmpty) {
-          throw StateError('No walkway route available.');
-        }
-        if (!mounted) return;
-        await Navigator.push(
-            context,
-            MaterialPageRoute<void>(
-                builder: (_) => ArNavScreen(
-                    poi: poi, route: route, initialPosition: position)));
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(e.toString())));
-        }
+    setState(() => _openingStatus = 'Getting your location…');
+    try {
+      final position = await getRouteStartLocation();
+      if (!mounted) return;
+      setState(() => _openingStatus = 'Finding your route…');
+      final route = await _api.getRoute(
+          startLat: position.latitude,
+          startLng: position.longitude,
+          destinationId: poi.id);
+      if (!mounted) return;
+      if (route.waypoints.isEmpty) {
+        throw StateError('No walkway route available.');
       }
+      await Navigator.push(
+          context,
+          MaterialPageRoute<void>(
+              builder: (_) => ArNavScreen(
+                  poi: poi, route: route, initialPosition: position)));
+    } catch (e) {
+      if (mounted) {
+        final message = switch (e) {
+          StateError(:final message) => message.toString(),
+          TimeoutException(:final message) => message ?? 'Please try again.',
+          ApiException() => e.toString(),
+          _ => 'Unable to start navigation. Check location settings and try again.',
+        };
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(message)));
+      }
+    } finally {
+      if (mounted) setState(() => _openingStatus = null);
     }
-    if (mounted) setState(() => _opening = false);
   }
 
   Future<void> _openEntry(DestinationEntry entry) async {
@@ -203,7 +208,11 @@ class _DestinationGridScreenState extends State<DestinationGridScreen> {
               child: Text(
                   '${entries.length} destination${entries.length == 1 ? "" : "s"}',
                   style: const TextStyle(color: Colors.white70))),
-        if (_opening) const LinearProgressIndicator(color: Color(0xFFFFB300)),
+        if (_opening) ...[
+          Text(_openingStatus!, style: const TextStyle(color: Colors.white)),
+          LinearProgressIndicator(
+              color: const Color(0xFFFFB300), semanticsLabel: _openingStatus),
+        ],
         Expanded(
             child: _loading
                 ? const Center(child: CircularProgressIndicator())
@@ -211,9 +220,11 @@ class _DestinationGridScreenState extends State<DestinationGridScreen> {
                     ? Center(
                         child:
                             Column(mainAxisSize: MainAxisSize.min, children: [
-                        const Text(
-                            'Cannot load destinations. Connect your phone to the same Wi-Fi as the campus server, then retry.',
-                            style: TextStyle(color: Colors.white)),
+                        Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 24),
+                            child: Text(_error!,
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(color: Colors.white))),
                         TextButton(onPressed: _load, child: const Text('Retry'))
                       ]))
                     : _pois.isEmpty

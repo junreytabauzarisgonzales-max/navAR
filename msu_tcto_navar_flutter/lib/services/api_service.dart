@@ -95,8 +95,19 @@ class ApiException implements Exception {
   ApiException(this.message, this.cause);
   final String message;
   final DioException cause;
+
   @override
   String toString() {
+    switch (cause.type) {
+      case DioExceptionType.connectionError:
+      case DioExceptionType.connectionTimeout:
+      case DioExceptionType.sendTimeout:
+      case DioExceptionType.receiveTimeout:
+        return 'Can’t reach the NavAR server. Check your connection and try again.';
+      default:
+        break;
+    }
+
     final data = cause.response?.data;
     final detail = data is Map ? data['detail'] : null;
     return detail == null ? message : '$message: $detail';

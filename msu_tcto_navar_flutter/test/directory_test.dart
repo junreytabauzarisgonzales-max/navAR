@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:msu_tcto_navar_flutter/models/poi_model.dart';
@@ -17,6 +18,37 @@ class GalleryApi extends ApiService {
 }
 
 void main() {
+  testWidgets('Directory explains a connection failure and retries',
+      (tester) async {
+    final dio = Dio(BaseOptions(baseUrl: 'http://localhost:8000/api/v1/'));
+    var requests = 0;
+    dio.interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
+      requests++;
+      if (requests == 1) {
+        handler.reject(DioException.connectionTimeout(
+          timeout: const Duration(seconds: 10),
+          requestOptions: options,
+        ));
+      } else {
+        handler.resolve(Response<List<dynamic>>(
+          requestOptions: options,
+          data: [],
+          statusCode: 200,
+        ));
+      }
+    }));
+    addTearDown(dio.close);
+
+    await tester.pumpWidget(
+        MaterialApp(home: MapScreen(apiService: ApiService(dio: dio))));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Can’t reach the NavAR server'), findsOneWidget);
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+    expect(requests, 2);
+    expect(find.text('Try again'), findsNothing);
+  });
+
   testWidgets('Directory search and zone filters narrow the gallery',
       (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 900));
