@@ -40,12 +40,14 @@ def migrate_walkway_columns(engine):
 
 
 def migrate_gallery_columns(engine):
-    """Additive SQLite migration; preserve existing POIs and edited metadata."""
+    """Add missing catalog columns without replacing existing POIs."""
     columns = {c['name'] for c in inspect(engine).get_columns('pois')}
     with engine.begin() as connection:
         for name in ('description', 'image_url', 'image_caption', 'image_source'):
             if name not in columns:
                 connection.execute(text(f'ALTER TABLE pois ADD COLUMN {name} VARCHAR'))
+        if 'entrance_node_id' not in columns:
+            connection.execute(text('ALTER TABLE pois ADD COLUMN entrance_node_id VARCHAR REFERENCES walkway_nodes(id)'))
 
 def seed_gallery(db, model):
     for poi_id, description in DESCRIPTIONS.items():

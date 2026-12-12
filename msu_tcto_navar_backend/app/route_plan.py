@@ -25,9 +25,13 @@ def build_route_plan(graph: CampusGraph, snap: GraphSnap, path: list[str],
         entries.append((node, weight))
 
     target = entries[-1][0]
+    # An explicit entrance is the outdoor arrival point, not a straight-line
+    # connector through a building to its catalog pin.
+    mapped = destination.entrance_node_id is not None
     arrival = WalkwayNodeSchema(
         id=destination.id, name=destination.name, kind=BUILDING_ENTRANCE_KIND,
-        latitude=destination.latitude, longitude=destination.longitude,
+        latitude=target.latitude if mapped else destination.latitude,
+        longitude=target.longitude if mapped else destination.longitude,
         building_name=destination.building, description=destination.description,
     )
     entries.append((arrival, compute_haversine(target.latitude, target.longitude,
@@ -56,7 +60,7 @@ def build_route_plan(graph: CampusGraph, snap: GraphSnap, path: list[str],
             distance = weight if index else offset
             if distance >= 1:
                 instructions.append(f'Head {get_cardinal_direction(incoming)} toward {node.name} for {round(distance)} m.')
-    instructions.append(f'Arrive at {destination.name}.')
+    instructions.append(f'Arrive at {"the entrance for " if mapped else ""}{destination.name}.')
 
     return RoutePlan(
         destination_id=destination.id, destination=segments[-1].coordinates, target_node_id=target.id,

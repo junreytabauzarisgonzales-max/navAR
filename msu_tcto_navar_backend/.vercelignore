@@ -1,0 +1,9 @@
+# Only ship the API source and its deployment configuration.
+/*
+!/app
+!/main.py
+!/requirements.txt
+!/.python-version
+!/vercel.json
+__pycache__/
+*.py[cod]

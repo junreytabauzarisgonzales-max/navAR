@@ -18,7 +18,7 @@ def get_walkable_route(start_lat: float = Query(..., ge=-90, le=90), start_lng: 
     """Snap to a node or edge and return the typed Dijkstra route plus legacy waypoints."""
     destination = _get_poi_or_404(db, destination_id)
     graph = CampusGraph(db)
-    target = graph.get_nearest_node(destination.latitude, destination.longitude)
+    target = destination.entrance_node_id or graph.get_nearest_node(destination.latitude, destination.longitude)
     snap, path = graph.shortest_path_from_point(start_lat, start_lng, target)
     return build_route_plan(graph, snap, path, Coordinate(lat=start_lat, lng=start_lng), destination)
 

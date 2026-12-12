@@ -8,7 +8,8 @@ from sqlalchemy.pool import StaticPool
 from app.database import Base, get_db
 from app.models import POI, WalkwayNode, WalkwayEdge
 from app.routers.routing import router
-from app.seed import NODE_COORDS, SEED_POIS, seed_database
+from app.campus_map import load_campus_map
+from app.seed import SEED_POIS, seed_database
 from app.spatial import compute_haversine, get_cardinal_direction
 
 
@@ -98,21 +99,49 @@ class RoutingTests(unittest.TestCase):
             seed_database()
             seed_database()
         nodes = self.client.get('/api/v1/graph/nodes').json()
-        self.assertEqual({n['id']: (n['latitude'], n['longitude']) for n in nodes}, NODE_COORDS)
+        points = {n['id']: (n['latitude'], n['longitude']) for n in nodes}
+        campus = load_campus_map()
+        self.assertEqual(points, {key: node.position[::-1] for key, node in campus.nodes.items()})
+        self.assertEqual(len(nodes), 11)
         self.assertEqual(sum(n['kind'] == 'building_entrance' for n in nodes), 8)
         self.assertEqual(next(n for n in nodes if n['id'] == 'N_ICTO')['office_code'], 'ICTO')
         edges = self.client.get('/api/v1/graph/edges').json()
         self.assertEqual(len(edges), 12)
         for edge in edges:
             self.assertTrue(edge['bidirectional'])
-            self.assertEqual(edge['distance_m'], compute_haversine(*NODE_COORDS[edge['source_id']], *NODE_COORDS[edge['target_id']]))
+            self.assertEqual(edge['distance_m'], compute_haversine(*points[edge['source_id']], *points[edge['target_id']]))
         for poi in SEED_POIS:
-            result = self.client.get('/api/v1/route', params=dict(start_lat=NODE_COORDS['N_REG'][0], start_lng=NODE_COORDS['N_REG'][1], destination_id=poi['id']))
+            result = self.client.get('/api/v1/route', params=dict(start_lat=5.040085, start_lng=119.744344, destination_id=poi['id']))
             self.assertEqual(result.status_code, 200)
             route = result.json()
-            self.assertEqual(route['waypoints'][-1], poi['coordinates'])
+            if entrance := campus.entrances.get(poi['id']):
+                lat, lng = points[entrance]
+                self.assertEqual(route['target_node_id'], entrance)
+                self.assertEqual(route['waypoints'][-1], {'lat': lat, 'lng': lng})
+            else:
+                self.assertEqual(route['waypoints'][-1], poi['coordinates'])
             self.assertEqual(route['segments'][0]['node_id'], 'N_REG')
             self.assertEqual(route['segments'][-1]['node_id'], poi['id'])
+
+    def test_mapped_entrance_overrides_closest_node_without_cutting_to_pin(self):
+        with self.sessions() as db:
+            db.get(POI, 'dest').entrance_node_id = 'b'
+            db.commit()
+        response = self.client.get('/api/v1/route', params=dict(start_lat=5, start_lng=119, destination_id='dest'))
+        self.assertEqual(response.status_code, 200)
+        route = response.json()
+        self.assertEqual(route['target_node_id'], 'b')
+        self.assertEqual(route['waypoints'][-1], {'lat': 5.001, 'lng': 119})
+        self.assertEqual(route['destination'], route['waypoints'][-1])
+        self.assertEqual(route['total_distance_meters'], 120)
+
+    def test_explicit_replacement_removes_old_walkways_but_keeps_catalog_edits(self):
+        with patch('app.seed.engine', self.engine), patch('app.seed.SessionLocal', self.sessions):
+            seed_database(replace_walkways=True)
+        with self.sessions() as db:
+            self.assertIsNone(db.get(WalkwayNode, 'a'))
+            self.assertEqual(db.query(WalkwayEdge).count(), 12)
+            self.assertEqual(db.get(POI, 'dest').name, 'CBAM')
 
     def test_legacy_walkway_migration_preserves_edited_nodes_and_weights(self):
         with self.engine.begin() as connection:

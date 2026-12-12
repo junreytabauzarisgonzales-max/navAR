@@ -2,13 +2,13 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
-from app.config import APP_NAME, CORS_ORIGINS
+from app.config import APP_NAME, CORS_ORIGINS, IS_VERCEL
 from app.database import get_db
 from app.models import POI, WalkwayNode, WalkwayEdge
 from app.seed import seed_database
-from app.routers import pois, routing, admin
+from app.routers import pois, routing
 from fastapi.staticfiles import StaticFiles
-from app.static import STATIC_DIR
+from app.static import STATIC_DIR, UPLOAD_DIR
 
 @asynccontextmanager
 async def lifespan(app):
@@ -25,9 +25,13 @@ def create_app(*, include_admin=True):
     app.add_api_route('/', health_check)
     app.include_router(pois.router)
     app.include_router(routing.router)
-    if include_admin:
+    if include_admin and not IS_VERCEL:
+        from app.routers import admin
+
         app.include_router(admin.router)
-    app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+    if not IS_VERCEL:
+        UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+        app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
     return app
 
 

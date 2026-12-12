@@ -1,7 +1,9 @@
+import argparse
 from typing import List
+from .campus_map import NODE_METADATA, load_campus_map
+from .catalog import migrate_gallery_columns, migrate_walkway_columns, seed_gallery
 from .database import Base, engine, SessionLocal
 from .models import POI, WalkwayNode, WalkwayEdge
-from .graph import BUILDING_ENTRANCE_KIND, WAYPOINT_KIND
 from .spatial import compute_haversine
 
 SEED_POIS: List[dict] = [
@@ -107,106 +109,51 @@ SEED_POIS: List[dict] = [
 ]
 
 
-NODE_COORDS = {
-    "N_REG": (5.040085, 119.744344),          # Campus Registrar Entrance
-    "N_CASS": (5.039257, 119.743835),          # CASS/CMS Complex Entrance
-    "N_CBAM": (5.039186, 119.744118),          # CBAM Entrance
-    "N_COED": (5.038493, 119.744031),          # COED Entrance
-    "N_ICTO": (5.038224, 119.743597),          # ICTO / Chancellor Entrance
-    "N_ACAD": (5.038700, 119.744820),          # Academic Complex Entrance (CIAS/CCS)
-    "N_LAW": (5.037716, 119.742935),            # Law Building Entrance
-    "N_COFEST": (5.036725, 119.743718),        # COFEST Entrance
-    # Intermediate walkway intersection nodes connecting Main Campus road to COFEST bridge path
-    "N_INT1": (5.0390, 119.7441),
-    "N_INT2": (5.0383, 119.7439),
-    "N_INT3": (5.0375, 119.7438),
-}
-
-# Edges representing walkable pathways (undirected)
-EDGES = [
-    ("N_REG", "N_CASS"),
-    ("N_CASS", "N_CBAM"),
-    ("N_CBAM", "N_COED"),
-    ("N_COED", "N_ICTO"),
-    ("N_ICTO", "N_ACAD"),
-    ("N_ACAD", "N_LAW"),
-    ("N_LAW", "N_COFEST"),
-    # Additional cross connections and bridge path
-    ("N_REG", "N_INT1"),
-    ("N_INT1", "N_INT2"),
-    ("N_INT2", "N_INT3"),
-    ("N_INT3", "N_COFEST"),
-    # Direct connection from ICTO to intermediate node
-    ("N_ICTO", "N_INT2"),
-]
-
-NODE_NAMES: dict[str, str] = {
-    "N_REG": "Campus Registrar Entrance",
-    "N_CASS": "CASS / CMS Complex Entrance",
-    "N_CBAM": "CBAM Entrance",
-    "N_COED": "COED Entrance",
-    "N_ICTO": "ICTO / Chancellor Entrance",
-    "N_ACAD": "Academic Complex Entrance",
-    "N_LAW": "Law Building Entrance",
-    "N_COFEST": "COFEST Entrance",
-    "N_INT1": "Walkway Intersection 1",
-    "N_INT2": "Walkway Intersection 2",
-    "N_INT3": "Walkway Intersection 3",
-}
-
-
-# Typed building-entrance metadata; existing coordinates are never modified.
-BUILDING_ENTRANCE_NODES = {
-    "N_REG": ("Administrative Building", None, "REG", "Campus Registrar"),
-    "N_CASS": ("CASS Building", "CASS", None, "College of Arts and Sciences / College of Mathematical Sciences"),
-    "N_CBAM": ("CBAM Building", "CBAM", None, "College of Business, Accountancy and Management"),
-    "N_COED": ("COED Building", "COED", None, "College of Education"),
-    "N_ICTO": ("Administration Building", None, "ICTO", "ICTO & Chancellor"),
-    "N_ACAD": ("Academic Complex", "ACAD", None, "Academic Complex entrance for CIAS and CCS"),
-    "N_LAW": ("Law Building", "COL", None, "College of Law"),
-    "N_COFEST": ("COFEST Complex", "COFEST", None, "College of Oceanography, Fisheries, Environmental Science, and Technology"),
-}
-
-
-def seed_database():
+def seed_database(*, replace_walkways=False):
+    campus = load_campus_map()
     Base.metadata.create_all(bind=engine)
-    from .catalog import migrate_gallery_columns, migrate_walkway_columns, seed_gallery
     migrate_gallery_columns(engine)
     migrate_walkway_columns(engine)
     with SessionLocal() as db:
+        if replace_walkways:
+            db.query(POI).update({POI.entrance_node_id: None})
+            db.query(WalkwayEdge).delete()
+            db.query(WalkwayNode).delete()
         if db.query(POI).count() == 0:
             for p in SEED_POIS:
                 coords = p['coordinates']
                 db.add(POI(**{k: v for k, v in p.items() if k != 'coordinates'}, latitude=coords['lat'], longitude=coords['lng']))
         nodes = {}
-        for node_id, (lat, lng) in NODE_COORDS.items():
+        for node_id, point in campus.nodes.items():
             node = db.get(WalkwayNode, node_id)
-            meta = BUILDING_ENTRANCE_NODES.get(node_id)
             if node is None:
-                node = WalkwayNode(id=node_id, name=NODE_NAMES[node_id], latitude=lat, longitude=lng,
-                                   kind=BUILDING_ENTRANCE_KIND if meta else WAYPOINT_KIND)
+                lng, lat = point.position
+                node = WalkwayNode(id=node_id, name=point.name, latitude=lat,
+                                   longitude=lng, kind=point.kind)
                 db.add(node)
             nodes[node_id] = node
             # Typed classification + metadata, additive only; never overwrite
             # existing coordinates, names, or user-set values.
             if not node.kind:
-                node.kind = BUILDING_ENTRANCE_KIND if meta else WAYPOINT_KIND
-            if meta is not None:
-                building_name, college_code, office_code, description = meta
-                if node.building_name is None:
-                    node.building_name = building_name
-                if node.college_code is None:
-                    node.college_code = college_code
-                if node.office_code is None:
-                    node.office_code = office_code
-                if node.description is None:
-                    node.description = description
+                node.kind = point.kind
+            for key in NODE_METADATA:
+                if getattr(node, key) is None:
+                    setattr(node, key, (point.metadata or {}).get(key))
         db.flush()
-        for source, target in EDGES:
+        for source, target in campus.links:
             if db.get(WalkwayEdge, (source, target)) is None and db.get(WalkwayEdge, (target, source)) is None:
                 a, b = nodes[source], nodes[target]
                 db.add(WalkwayEdge(source_id=source, target_id=target,
                                    distance_meters=compute_haversine(a.latitude, a.longitude, b.latitude, b.longitude)))
         db.flush()
+        for poi in db.query(POI):
+            poi.entrance_node_id = campus.entrances.get(poi.id)
         seed_gallery(db, POI)
         db.commit()
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description='Seed the catalog and campus walkway graph')
+    parser.add_argument('--replace-walkways', action='store_true',
+                        help='replace only the persisted walkway graph with the bundled GeoJSON')
+    seed_database(replace_walkways=parser.parse_args().replace_walkways)

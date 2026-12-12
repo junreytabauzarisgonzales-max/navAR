@@ -52,7 +52,7 @@ remain available. The response also includes:
 
 - `start_snap`: snap kind, coordinates, node or edge IDs, and GPS approach
   distance and bearing.
-- `segments`: ordered from the snapped point to the POI, with node IDs, node
+- `segments`: ordered from the snapped point to the route's arrival point, with node IDs, node
   kinds, coordinates, incoming `distance_m` and `bearing_deg`, and
   `remaining_distance_m` after reaching each point. The first segment has zero
   distance and a null bearing; co-located graph and destination points retain
@@ -60,11 +60,11 @@ remain available. The response also includes:
 - `total_remaining_distance_m`: GPS approach distance plus the walk to the
   destination. Walking time uses 80 m/min.
 
-The 11 seeded walkway nodes and 12 links retain their original coordinates and
-topology. Startup fills missing type and building metadata without replacing
-saved coordinates or edge weights. Routes use the greater of a persisted
-edge weight and its Haversine distance; partial edge weights are prorated.
-See [implementation notes](../IMPLEMENTATION_NOTES.md) for map-source limits.
+An explicitly mapped entrance is the outdoor arrival point for that POI. The
+route's `destination` and last waypoint land at the entrance; the catalog pin
+and floor remain available in the POI response. POIs without an entrance
+assignment retain the nearest-node behavior. Routes use the greater of a
+persisted edge weight and its Haversine distance; partial weights are prorated.
 
 `GET /api/v1/pois` query parameters:
 
@@ -76,6 +76,43 @@ See [implementation notes](../IMPLEMENTATION_NOTES.md) for map-source limits.
 `GET /api/v1/pois/{poi_id}` also accepts optional `user_lat` and `user_lng`.
 
 Interactive Swagger UI: [http://localhost:8000/docs](http://localhost:8000/docs)
+
+## Edit the campus walkway network
+
+[`app/data/campus_walkways.geojson`](app/data/campus_walkways.geojson) contains
+the original 11 nodes and 12 walkways. Edit walkway geometry once; the backend
+uses it to calculate all routes. The bundled lines come from the existing
+campus graph. Verify paths and entrances on site before using them as surveyed
+guidance. The Vice Chancellor's record (`poi_02`) shares CASS coordinates in
+the current catalog and has no explicit entrance until its location is checked.
+
+1. Open the GeoJSON in QGIS as point and line layers, or edit it directly.
+   Use verified footpaths and entrances. Trace bends as line vertices.
+2. Put a named Point at each line endpoint and each connecting junction. Snap
+   the line endpoints or junction vertices to that Point. Crossings without a
+   shared Point do not connect. The importer turns other line vertices into
+   bend waypoints automatically.
+3. Use unique `node_id` and `name` fields for points and a unique `walkway_id`
+   for each LineString. Set entrance points to `kind=building_entrance` and
+   set `destination_ids` to comma-separated IDs from `/api/v1/pois`. Other
+   points default to `waypoint`. Export as two-dimensional WGS 84 GeoJSON
+   (`EPSG:4326`, `[longitude, latitude]`) with coordinate precision of at least
+   eight decimal places.
+4. Validate the bundled map, or validate and combine separate QGIS exports:
+
+   ```powershell
+   python -m app.campus_map
+   python -m app.campus_map points.geojson walkways.geojson --output app/data/campus_walkways.geojson
+   ```
+
+   The validator reports unsnapped endpoints, duplicate links, duplicate
+   destination assignments, and disconnected parts of the network.
+5. For an existing local database, stop the backend, back up the database, and
+   run `python -m app.seed --replace-walkways` from the backend directory. This
+   replaces stored walkway nodes and edges and updates entrance assignments
+   while preserving the POI catalog. Regular startup adds missing nodes and
+   links without overwriting existing coordinates or weights. On Vercel, each
+   new deployment loads the bundled GeoJSON into a fresh database.
 
 ## Native Run Script
 
@@ -110,3 +147,20 @@ docker run -p 8000:8000 msu-navar-backend
 ```
 
 Then open [http://localhost:8000/docs](http://localhost:8000/docs).
+
+## Vercel
+
+Production: [msu-tcto-navar-backend.vercel.app](https://msu-tcto-navar-backend.vercel.app).
+
+Deploy from `msu_tcto_navar_backend/`, or set it as the **Root Directory** when
+importing the repository into Vercel. The FastAPI entry point is `main.py`.
+Leave Vercel's system environment variables enabled so the app detects `VERCEL=1`.
+
+```powershell
+npx.cmd --yes vercel@latest deploy --prod --yes --project msu-tcto-navar-backend
+```
+
+The public API is read-only: each function instance seeds its own temporary
+SQLite database from `app/seed.py` and the bundled walkway GeoJSON. Update those
+files and redeploy to publish catalog or walkway changes.
+Check `/` for health, `/docs` for the API, and `/api/v1/pois` for the catalog.

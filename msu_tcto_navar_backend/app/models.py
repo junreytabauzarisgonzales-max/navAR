@@ -16,6 +16,7 @@ class POI(Base):
     image_url = Column(String, nullable=True)
     image_caption = Column(String, nullable=True)
     image_source = Column(String, nullable=True)
+    entrance_node_id = Column(String, ForeignKey('walkway_nodes.id'), nullable=True)
 
 
 class WalkwayNode(Base):
