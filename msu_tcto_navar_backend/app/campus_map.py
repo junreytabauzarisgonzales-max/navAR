@@ -8,7 +8,6 @@ from pathlib import Path
 
 from .graph import BUILDING_ENTRANCE_KIND, WAYPOINT_KIND
 
-DEFAULT_MAP = Path(__file__).resolve().parent / 'data' / 'campus_walkways.geojson'
 NODE_METADATA = ('building_name', 'college_code', 'office_code', 'description')
 Position = tuple[float, float]  # GeoJSON order: longitude, latitude
 
@@ -42,7 +41,10 @@ def _identifier(raw, label: str) -> str:
     return raw
 
 
-def load_campus_map(path: Path = DEFAULT_MAP) -> CampusMap:
+def load_campus_map(path: Path | None = None) -> CampusMap:
+    if path is None:
+        from .campus_survey import load_survey
+        return load_survey().campus
     return compile_campus_map(_read_geojson(path))
 
 
@@ -139,9 +141,11 @@ if __name__ == '__main__':
     parser.add_argument('--output', type=Path, help='write the validated FeatureCollection here')
     args = parser.parse_args()
     try:
-        features = [feature for path in args.paths or [DEFAULT_MAP] for feature in _read_geojson(path)]
-        campus = compile_campus_map(features)
+        features = [feature for path in args.paths for feature in _read_geojson(path)]
+        campus = compile_campus_map(features) if args.paths else load_campus_map()
         if args.output:
+            if not args.paths:
+                parser.error('--output requires GeoJSON input files')
             args.output.write_text(json.dumps({'type': 'FeatureCollection', 'features': features},
                                               ensure_ascii=False, indent=2, allow_nan=False) + '\n', encoding='utf-8')
     except (ValueError, OSError) as error:

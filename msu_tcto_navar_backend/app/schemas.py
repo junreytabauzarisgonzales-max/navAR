@@ -8,6 +8,7 @@ class Coordinate(BaseModel):
 
 class POIBase(BaseModel):
     description: Optional[str] = None
+    indoor_directions: Optional[str] = None
     image_url: Optional[str] = None
     image_caption: Optional[str] = None
     image_source: Optional[str] = None
@@ -27,6 +28,7 @@ class POIResponse(POIBase):
 
 class POICreate(BaseModel):
     description: Optional[str] = None
+    indoor_directions: Optional[str] = None
     image_url: Optional[str] = None
     image_caption: Optional[str] = None
     image_source: Optional[str] = None
@@ -42,6 +44,7 @@ class POICreate(BaseModel):
 
 class POIUpdate(BaseModel):
     description: Optional[str] = None
+    indoor_directions: Optional[str] = None
     image_url: Optional[str] = None
     image_caption: Optional[str] = None
     image_source: Optional[str] = None
@@ -127,6 +130,8 @@ class RouteSegment(BaseModel):
 
 
 class RoutePlan(RouteResponse):
+    route_key: Optional[str] = None
+    route_label: Optional[str] = None
     destination: Coordinate
     target_node_id: str
     start_snap: GraphSnap

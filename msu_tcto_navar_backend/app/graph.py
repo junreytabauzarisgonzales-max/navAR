@@ -28,10 +28,19 @@ class GraphSnap:
 
 class CampusGraph:
     def __init__(self, db):
-        self.nodes = {n.id: n for n in db.query(WalkwayNode).all()}
+        self._load(db.query(WalkwayNode).all(), db.query(WalkwayEdge).all())
+
+    @classmethod
+    def from_walkways(cls, nodes, edges):
+        graph = cls.__new__(cls)
+        graph._load(nodes, edges)
+        return graph
+
+    def _load(self, nodes, edges):
+        self.nodes = {n.id: n for n in nodes}
         self.adjacency = {n: [] for n in self.nodes}
         self.weights = {}
-        for edge in db.query(WalkwayEdge).all():
+        for edge in edges:
             if edge.source_id in self.nodes and edge.target_id in self.nodes and edge.source_id != edge.target_id:
                 if not math.isfinite(edge.distance_meters) or edge.distance_meters < 0:
                     raise HTTPException(503, 'Invalid walkway edge distance.')

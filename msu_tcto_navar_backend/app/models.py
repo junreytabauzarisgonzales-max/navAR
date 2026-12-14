@@ -13,6 +13,7 @@ class POI(Base):
     latitude = Column(Float, nullable=False)
     longitude = Column(Float, nullable=False)
     description = Column(String, nullable=True)
+    indoor_directions = Column(String, nullable=True)
     image_url = Column(String, nullable=True)
     image_caption = Column(String, nullable=True)
     image_source = Column(String, nullable=True)

@@ -39,8 +39,13 @@ class CampusMapTests(unittest.TestCase):
             compile_campus_map([point('a', a), point('b', b), point('c', c), point('d', d),
                                 walkway('main', a, b), walkway('spur', c, d)])
 
-    def test_seed_keeps_unconfirmed_vice_chancellor_entrance_unassigned(self):
+    def test_offices_share_building_entrances_and_fisheries_is_separate(self):
         campus = load_campus_map()
-        self.assertNotIn('poi_02', campus.entrances)
-        self.assertEqual(campus.entrances['poi_08'], 'N_ACAD')
-        self.assertEqual(campus.entrances['poi_09'], 'N_ACAD')
+        self.assertEqual(campus.entrances['poi_02'], campus.entrances['poi_04'])
+        self.assertEqual(campus.entrances['poi_08'], campus.entrances['academic_building'])
+        self.assertIn('cof', campus.entrances)
+        self.assertNotIn('poi_11', campus.entrances)
+        self.assertEqual(campus.nodes[campus.entrances['academic_building']].position,
+                         (119.74435658, 5.03837396))
+        self.assertEqual(campus.nodes[campus.entrances['field']].position,
+                         (119.74424921, 5.03787330))

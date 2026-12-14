@@ -1,6 +1,6 @@
 # MSU-TCTO NavAR Backend Service
 
-Geospatial FastAPI backend for Mindanao State University - Tawi-Tawi College of Technology and Oceanography (MSU-TCTO) wayfinding. It serves 11 campus ground-truth POIs, optional zone/category/search filters, and Haversine distance plus compass bearing when a user location is provided.
+Geospatial FastAPI backend for MSU-TCTO wayfinding. The bundled outdoor map covers 30 campus destinations and gates. The API supports zone, category, and search filters, and returns distance and compass bearing when a user location is provided.
 
 POI responses also include `description`, `image_url`, `image_caption`, and
 `image_source` for the photo gallery. These fields are accepted by admin POI
@@ -42,6 +42,7 @@ Copy `.env.example` to `.env` if you want to override the defaults below. The ba
 | `GET`  | `/api/v1/route`        | GPS-to-POI route over persisted walkway edges |
 | `GET`  | `/route`, `/api/v1/route/plan` | Aliases for the same route response |
 | `GET`  | `/api/v1/reroute`      | Recalculate from `current_lat` and `current_lng` |
+| `GET`  | `/api/v1/route/options` | Route choices ordered from shortest to longest; takes the same parameters as `/api/v1/route` |
 | `GET`  | `/api/v1/path`         | Shortest walkway path between node IDs |
 | `GET`  | `/api/v1/graph/nodes` and `/api/v1/graph/edges` | Typed campus nodes and bidirectional links |
 
@@ -62,8 +63,9 @@ remain available. The response also includes:
 
 An explicitly mapped entrance is the outdoor arrival point for that POI. The
 route's `destination` and last waypoint land at the entrance; the catalog pin
-and floor remain available in the POI response. POIs without an entrance
-assignment retain the nearest-node behavior. Routes use the greater of a
+and any recorded floor or indoor directions remain available in the POI response. No route is
+returned for an unmapped destination or a start more than 25 m from the network.
+Routes use the greater of a
 persisted edge weight and its Haversine distance; partial weights are prorated.
 
 `GET /api/v1/pois` query parameters:
@@ -79,40 +81,29 @@ Interactive Swagger UI: [http://localhost:8000/docs](http://localhost:8000/docs)
 
 ## Edit the campus walkway network
 
-[`app/data/campus_walkways.geojson`](app/data/campus_walkways.geojson) contains
-the original 11 nodes and 12 walkways. Edit walkway geometry once; the backend
-uses it to calculate all routes. The bundled lines come from the existing
-campus graph. Verify paths and entrances on site before using them as surveyed
-guidance. The Vice Chancellor's record (`poi_02`) shares CASS coordinates in
-the current catalog and has no explicit entrance until its location is checked.
+[`app/data/campus_survey.json`](app/data/campus_survey.json) is the active
+outdoor map, extracted from `MSU TCTO campus routes_destinations (1).kml`.
+The coordinates are WGS 84 `[longitude, latitude]`. The file preserves all 36
+drawn lines and their bends. Each listed junction links a line endpoint to a
+specific other line; crossings do not connect unless marked. Destination pins
+remain at their original coordinates, with short approach links to their
+assigned path. Main Gate and Second Gate both connect to the walking network.
 
-1. Open the GeoJSON in QGIS as point and line layers, or edit it directly.
-   Use verified footpaths and entrances. Trace bends as line vertices.
-2. Put a named Point at each line endpoint and each connecting junction. Snap
-   the line endpoints or junction vertices to that Point. Crossings without a
-   shared Point do not connect. The importer turns other line vertices into
-   bend waypoints automatically.
-3. Use unique `node_id` and `name` fields for points and a unique `walkway_id`
-   for each LineString. Set entrance points to `kind=building_entrance` and
-   set `destination_ids` to comma-separated IDs from `/api/v1/pois`. Other
-   points default to `waypoint`. Export as two-dimensional WGS 84 GeoJSON
-   (`EPSG:4326`, `[longitude, latitude]`) with coordinate precision of at least
-   eight decimal places.
-4. Validate the bundled map, or validate and combine separate QGIS exports:
+Offices in the survey's `offices` list inherit their building's outdoor
+entrance; floor and corner details are shown separately after arrival and on
+the destination details page. The College of Fisheries (`cof`) pin is kept
+separate from COFEST, whose entrance is not mapped in this survey.
 
-   ```powershell
-   python -m app.campus_map
-   python -m app.campus_map points.geojson walkways.geojson --output app/data/campus_walkways.geojson
-   ```
+The two Registrar choices are calculated from the same network. Pass the
+chosen `route_key` to `/api/v1/reroute` to keep the selected branch. Office and
+floor details without a confirmed match are not used as route endpoints.
 
-   The validator reports unsnapped endpoints, duplicate links, duplicate
-   destination assignments, and disconnected parts of the network.
-5. For an existing local database, stop the backend, back up the database, and
-   run `python -m app.seed --replace-walkways` from the backend directory. This
-   replaces stored walkway nodes and edges and updates entrance assignments
-   while preserving the POI catalog. Regular startup adds missing nodes and
-   links without overwriting existing coordinates or weights. On Vercel, each
-   new deployment loads the bundled GeoJSON into a fresh database.
+Validate the network from the backend directory with `python -m app.campus_map`.
+Backend startup synchronizes the SQLite walkway tables with the bundled survey
+and removes obsolete links. To apply it to the local SQLite database with the
+server stopped, run `python -m app.seed`. The catalog's existing photos and
+descriptions are retained. The Vercel deployment loads the same survey into a
+fresh database.
 
 ## Native Run Script
 
@@ -133,10 +124,10 @@ python -m venv venv
 
 The API listens on `http://0.0.0.0:8000`.
 
-Example route from the Campus Registrar to COFEST:
+Example route from the Main Gate to the Field:
 
 ```powershell
-Invoke-RestMethod 'http://localhost:8000/route?start_lat=5.040085&start_lng=119.744344&destination_id=poi_11' | ConvertTo-Json -Depth 6
+Invoke-RestMethod 'http://localhost:8000/route?start_lat=5.03940293&start_lng=119.74332619&destination_id=field' | ConvertTo-Json -Depth 6
 ```
 
 ## Docker
@@ -161,6 +152,6 @@ npx.cmd --yes vercel@latest deploy --prod --yes --project msu-tcto-navar-backend
 ```
 
 The public API is read-only: each function instance seeds its own temporary
-SQLite database from `app/seed.py` and the bundled walkway GeoJSON. Update those
+SQLite database from `app/seed.py` and the bundled campus survey. Update those
 files and redeploy to publish catalog or walkway changes.
 Check `/` for health, `/docs` for the API, and `/api/v1/pois` for the catalog.

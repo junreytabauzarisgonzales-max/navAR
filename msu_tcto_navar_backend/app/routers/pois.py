@@ -8,6 +8,16 @@ from ..spatial import compute_haversine, compute_bearing
 
 router = APIRouter()
 
+# Keep legacy catalog entries in local databases for future office metadata,
+# but do not advertise their obsolete pins as mapped destinations.
+PENDING_ENTRANCE_IDS = {'poi_02', 'poi_03', 'poi_05', 'poi_08', 'poi_09', 'poi_10', 'poi_11'}
+
+
+def _public_pois(db):
+    return db.query(POI).filter(
+        (POI.entrance_node_id.is_not(None)) | (~POI.id.in_(PENDING_ENTRANCE_IDS))
+    ).all()
+
 def _to_poi_response(
     poi: POI,
     user_lat: Optional[float] = None,
@@ -21,6 +31,7 @@ def _to_poi_response(
         floor=poi.floor,
         zone=poi.zone,
         description=poi.description,
+        indoor_directions=poi.indoor_directions,
         image_url=poi.image_url,
         image_caption=poi.image_caption,
         image_source=poi.image_source,
@@ -55,7 +66,7 @@ def list_pois(
     user_lng: Optional[float] = Query(None, description="User current longitude"),
     db: Session = Depends(get_db),
 ):
-    results = db.query(POI).all()
+    results = _public_pois(db)
 
     if zone:
         results = [p for p in results if zone.lower() in p.zone.lower()]
@@ -80,6 +91,7 @@ def list_pois(
             or query_str in p.building.lower()
             or query_str in p.floor.lower()
             or query_str in (p.description or '').lower()
+            or query_str in (p.indoor_directions or '').lower()
         ]
     return [_to_poi_response(poi, user_lat, user_lng) for poi in results]
 
@@ -97,7 +109,7 @@ def get_poi_by_id(
 @router.get("/api/v1/zones", response_model=List[ZoneSummary], tags=["Metadata"])
 def get_zone_summaries(db: Session = Depends(get_db)):
     zones_map: dict[str, int] = {}
-    for poi in db.query(POI).all():
+    for poi in _public_pois(db):
         zone_name = poi.zone
         zones_map[zone_name] = zones_map.get(zone_name, 0) + 1
 

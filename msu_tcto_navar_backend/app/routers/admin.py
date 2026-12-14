@@ -31,6 +31,7 @@ def create_poi(poi_data: POICreate, db: Session = Depends(get_db)):
         latitude=poi_data.latitude,
         longitude=poi_data.longitude,
         description=poi_data.description,
+        indoor_directions=poi_data.indoor_directions,
         image_url=poi_data.image_url,
         image_caption=poi_data.image_caption,
         image_source=poi_data.image_source,

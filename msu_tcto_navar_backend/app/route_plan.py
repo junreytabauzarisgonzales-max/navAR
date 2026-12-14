@@ -14,7 +14,8 @@ def node_schema(node: WalkwayNode) -> WalkwayNodeSchema:
 
 
 def build_route_plan(graph: CampusGraph, snap: GraphSnap, path: list[str],
-                     raw_start: Coordinate, destination: POI) -> RoutePlan:
+                     raw_start: Coordinate, destination: POI, *,
+                     route_key: str | None = None, route_label: str | None = None) -> RoutePlan:
     entries = []
     for index, node_id in enumerate(path):
         if node_id == SNAP_VIRTUAL_ID:
@@ -27,7 +28,7 @@ def build_route_plan(graph: CampusGraph, snap: GraphSnap, path: list[str],
     target = entries[-1][0]
     # An explicit entrance is the outdoor arrival point, not a straight-line
     # connector through a building to its catalog pin.
-    mapped = destination.entrance_node_id is not None
+    mapped = route_key is not None or destination.entrance_node_id is not None
     arrival = WalkwayNodeSchema(
         id=destination.id, name=destination.name, kind=BUILDING_ENTRANCE_KIND,
         latitude=target.latitude if mapped else destination.latitude,
@@ -60,10 +61,13 @@ def build_route_plan(graph: CampusGraph, snap: GraphSnap, path: list[str],
             distance = weight if index else offset
             if distance >= 1:
                 instructions.append(f'Head {get_cardinal_direction(incoming)} toward {node.name} for {round(distance)} m.')
+            else:
+                instructions.append(f'Continue toward {node.name}.')
     instructions.append(f'Arrive at {"the entrance for " if mapped else ""}{destination.name}.')
 
     return RoutePlan(
         destination_id=destination.id, destination=segments[-1].coordinates, target_node_id=target.id,
+        route_key=route_key, route_label=route_label,
         start_snap=GraphSnapSchema(kind=snap.kind, point=snap_point, offset_meters=offset,
                                    bearing_deg=bearing(raw_start, snap_point), node_id=snap.node_id,
                                    edge_source_id=snap.edge_source_id, edge_target_id=snap.edge_target_id),
