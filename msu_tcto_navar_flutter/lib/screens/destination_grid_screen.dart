@@ -120,7 +120,12 @@ class _DestinationGridScreenState extends State<DestinationGridScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final entries = destinationEntries(_pois, _category);
+    final testDestination = _api.pinnedDestination;
+    final showPinned = testDestination != null && _search.text.trim().isEmpty &&
+        (_category == 'All' || _category == testDestination.category);
+    final entries = destinationEntries(
+        showPinned ? _pois.where((poi) => poi.id != testDestination.id).toList() : _pois,
+        _category);
     return Scaffold(
       backgroundColor: const Color(0xFF44002D),
       appBar: AppBar(title: const Text('Choose your destination'), actions: [
@@ -167,7 +172,20 @@ class _DestinationGridScreenState extends State<DestinationGridScreen> {
                           _load();
                         })),
             ])),
-        if (!_loading && _error == null)
+         if (showPinned)
+           Padding(
+             padding: const EdgeInsets.symmetric(horizontal: 16),
+             child: Card(
+               child: ListTile(
+                 leading: const Icon(Icons.view_in_ar),
+                 title: Text(testDestination.name),
+                 subtitle: const Text('Private route · works offline'),
+                 trailing: const Icon(Icons.chevron_right),
+                 onTap: () => _select(testDestination),
+               ),
+             ),
+           ),
+         if (!_loading && _error == null)
           Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               child: Text(
@@ -187,7 +205,7 @@ class _DestinationGridScreenState extends State<DestinationGridScreen> {
                                 style: const TextStyle(color: Colors.white))),
                         TextButton(onPressed: _load, child: const Text('Retry'))
                       ]))
-                    : _pois.isEmpty
+                     : entries.isEmpty && !showPinned
                         ? const Center(
                             child: Text('No matching landmarks',
                                 style: TextStyle(color: Colors.white)))

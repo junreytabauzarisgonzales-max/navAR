@@ -57,6 +57,7 @@ class _ArNavScreenState extends State<ArNavScreen> with WidgetsBindingObserver {
   DateTime? _headingAt;
   Timer? _sensorFreshness;
   bool _locationError = false;
+  bool _offWalkway = false;
   DateTime? _lastReroute;
   int _revision = 0;
   String _status = 'Getting your location…';
@@ -82,7 +83,7 @@ class _ArNavScreenState extends State<ArNavScreen> with WidgetsBindingObserver {
     }
   }
 
-  bool get _arrived => _progress?.arrived == true && _hasUsableLocation;
+  bool get _arrived => _progress?.arrived == true && _hasUsableLocation && !_offWalkway;
   bool get _hasUsableLocation {
     final position = _position;
     return !_locationError && position != null && isUsableRoutePosition(position);
@@ -141,7 +142,7 @@ class _ArNavScreenState extends State<ArNavScreen> with WidgetsBindingObserver {
           .listen(_onPosition, onError: (Object error) {
         if (mounted) setState(() => _locationError = true);
       });
-      final cached = await cachedRouteStartLocation();
+      final cached = await cachedRouteStartLocation(allowApproximate: true);
       if (cached != null && mounted) _onPosition(cached);
     } catch (_) {
       if (mounted) setState(() => _locationError = true);
@@ -150,17 +151,27 @@ class _ArNavScreenState extends State<ArNavScreen> with WidgetsBindingObserver {
     }
   }
 
-  String? get _cameraWarning {
-    if (!_hasUsableLocation) {
-      return 'Waiting for reliable GPS. Follow Map view until the signal improves.';
+  String? get _positionWarning {
+    final position = _position;
+    final user = _user;
+    if (_locationError) return 'Turn on precise location, then tap Retry GPS.';
+    if (position == null || user == null || !isFreshLocation(position)) {
+      return 'Finding your location. Step outside for a clearer GPS signal.';
     }
-    if (_heading == null ||
-        _headingAt == null ||
-        DateTime.now().difference(_headingAt!).inSeconds > 5) {
-      return 'Hold the phone upright and calibrate the compass with a figure-eight motion, or use Map view.';
+    if (!canShowDirection(position, const Distance()(user, _arrivalPoint))) {
+      return 'GPS is too uncertain here. Try an open area or check Map view.';
     }
     return null;
   }
+
+  double? get _freshHeading => _headingAt != null &&
+          DateTime.now().difference(_headingAt!).inSeconds <= 5
+      ? _heading
+      : null;
+
+  String? get _cameraWarning => _positionWarning ?? (_freshHeading == null
+      ? 'Hold the phone upright and away from metal to get your heading.'
+      : null);
 
   Future<void> _prepareAr() async {
     final availability = await NavigationCapabilities.checkAr();
@@ -200,7 +211,7 @@ class _ArNavScreenState extends State<ArNavScreen> with WidgetsBindingObserver {
         _mode = mode;
         _status = notice ??
             (mode == GuidanceMode.ar
-                ? 'Scan the ground to place walkway arrows'
+                 ? 'Look along the path. Move slowly to let AR find the ground.'
                 : mode == GuidanceMode.camera
                     ? 'Camera guidance uses GPS and compass.'
                     : 'Follow the campus walkway route.');
@@ -217,7 +228,19 @@ class _ArNavScreenState extends State<ArNavScreen> with WidgetsBindingObserver {
     if (position != null) progress.update(_coordinates(position)!, position.accuracy);
     _progress = progress;
     _refreshActiveRoute();
+    _offWalkway = false;
+    if (position != null) _updateWalkwayStatus(position);
     _updateDestinationYaw();
+  }
+
+  RouteLocationMatch _updateWalkwayStatus(Position position) {
+    final match = _matcher!.match(_coordinates(position)!, position.accuracy,
+        position.timestamp, now: DateTime.now(), expectedSegment: 0);
+    if (match.reliable) {
+      // Hysteresis avoids switching back and forth with small GPS changes.
+      _offWalkway = match.distanceToRoute > (_offWalkway ? 8 : 15);
+    }
+    return match;
   }
 
   void _refreshActiveRoute() {
@@ -238,17 +261,18 @@ class _ArNavScreenState extends State<ArNavScreen> with WidgetsBindingObserver {
       FlutterCompass.updateLocation(position.latitude, position.longitude,
           altitude: position.altitude);
       _locationError = false;
-      progress?.update(_coordinates(position)!, position.accuracy);
+      if (progress != null && isUsableRoutePosition(position)) {
+        progress.update(_coordinates(position)!, position.accuracy);
+        if (previousWaypoint != progress.nextWaypoint) _refreshActiveRoute();
+      }
+      if (_matcher != null) _updateWalkwayStatus(position);
     });
     _updateDestinationYaw();
     if (progress == null) {
       unawaited(_findRoutes());
       return;
     }
-    if (previousWaypoint != progress.nextWaypoint) _refreshActiveRoute();
-    final match = _matcher!.match(_coordinates(position)!, position.accuracy, position.timestamp,
-        now: DateTime.now(), expectedSegment: 0);
-    if (!_arrived && match.reliable && match.distanceToRoute > 8) _reroute();
+    if (!_arrived && _offWalkway && _hasUsableLocation) _reroute();
   }
 
   Future<void> _findRoutes({bool force = false, bool applyShortest = true}) async {
@@ -314,10 +338,7 @@ class _ArNavScreenState extends State<ArNavScreen> with WidgetsBindingObserver {
       if (mounted) {
         setState(() {
           _setRoute(route);
-          _revision++;
-          _status = _mode == GuidanceMode.ar
-              ? 'Route updated. Scan the ground to realign.'
-              : 'Route updated from your GPS position.';
+          _status = 'Route updated from your GPS position.';
         });
       }
     } catch (error) {
@@ -397,8 +418,8 @@ class _ArNavScreenState extends State<ArNavScreen> with WidgetsBindingObserver {
 
   String get _guidanceMessage {
     if (_arrived) return _arrivalMessage;
-    if (_progress == null) {
-      return _hasUsableLocation
+    if (_progress == null || _offWalkway) {
+      return _positionWarning == null
           ? 'Direction to destination only. Stay on pedestrian paths.'
           : 'Waiting for your location…';
     }
@@ -411,6 +432,9 @@ class _ArNavScreenState extends State<ArNavScreen> with WidgetsBindingObserver {
     if (_locationError) return 'GPS unavailable. Check location settings.';
     if (_loadingRoutes) return 'Finding walking routes…';
     if (_routeError != null) return _routeError!;
+    if (!_hasUsableLocation && _positionWarning == null) {
+      return 'Approximate direction · GPS ±${_position!.accuracy.round()} m';
+    }
     if (_route == null && _mode == GuidanceMode.map) {
       return 'The pin shows the destination entrance.';
     }
@@ -458,15 +482,15 @@ class _ArNavScreenState extends State<ArNavScreen> with WidgetsBindingObserver {
           NativeArScene(
               key: _nativeKey,
                position: position,
-               nextPoint: _arrived || _locationError ? null : progress?.nextPoint,
+               nextPoint: _arrived || !_hasUsableLocation || _offWalkway ? null : progress?.nextPoint,
                segmentStart: progress?.segmentStart,
                followingPoint: progress?.followingPoint,
-               onMappedSegment: route != null && !_locationError &&
+               onMappedSegment: route != null && _hasUsableLocation && !_offWalkway &&
                    (!route.hasApproach || (progress?.nextWaypoint ?? 0) > 1),
               destination: _arrivalPoint,
               recalibration: _revision,
-              guidanceWarning: _cameraWarning,
-              deviceHeading: _cameraWarning == null ? _heading : null,
+               guidanceWarning: _positionWarning,
+               deviceHeading: _positionWarning == null ? _freshHeading : null,
               arrived: _arrived,
               onFrame: (frame) {
                 if (_switchingView || _mode != GuidanceMode.ar) return;

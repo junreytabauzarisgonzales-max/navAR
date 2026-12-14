@@ -200,21 +200,21 @@ private class CampusArView(private val activity: Activity, messenger: BinaryMess
             val device=(p["deviceHeading"] as? Number)?.toDouble() ?: heading.takeIf { compassReliable }
             val status=when {
                 camera.trackingState!=TrackingState.TRACKING -> "Move slowly to restore AR tracking"
-                device==null -> "Hold phone upright and calibrate compass"
-                number(p,"accuracy").let { !it.isFinite() || it <= 0 || it > 10 } -> "Waiting for GPS accuracy within 10 m"
-                System.currentTimeMillis()-number(p,"timestamp").toLong()>15000 -> "Waiting for a fresh GPS fix"
+                number(p,"accuracy").let { !it.isFinite() || it <= 0 || it > 10 } -> "Improving GPS for walkway arrows. Try an open area."
+                System.currentTimeMillis()-number(p,"timestamp").toLong() !in -5000L..15000L -> "Finding your current location"
+                anchor==null && device==null -> "Hold the phone upright to get your heading"
                 else -> null
             }
             if(status!=null) { report(status,false,null,device,bearing);return }
-            val pose=camera.pose;val forward=pose.rotateVector(floatArrayOf(0f,0f,-1f))
-            val worldHeading=Math.toDegrees(atan2(forward[0].toDouble(),-forward[2].toDouble()))
-            val targetOffset=wrap(worldHeading-device!!)
             if(anchor==null) {
+                val pose=camera.pose;val forward=pose.rotateVector(floatArrayOf(0f,0f,-1f))
+                val worldHeading=Math.toDegrees(atan2(forward[0].toDouble(),-forward[2].toDouble()))
+                val targetOffset=wrap(worldHeading-device!!)
                 val floor=s.getAllTrackables(Plane::class.java).filter { plane ->
                     plane.type==Plane.Type.HORIZONTAL_UPWARD_FACING && plane.trackingState==TrackingState.TRACKING && plane.subsumedBy==null &&
                     pose.ty()-plane.centerPose.ty() in .6f..2.6f && hypot((pose.tx()-plane.centerPose.tx()).toDouble(),(pose.tz()-plane.centerPose.tz()).toDouble())<6
                 }.minByOrNull { it.centerPose.ty() }
-                if(floor==null) { report("Scan the ground to place walkway arrows",false,null,device,bearing);return }
+                if(floor==null) { report("Move the phone slowly over the path to place arrows",false,null,device,bearing);return }
                 anchor=s.createAnchor(Pose.makeTranslation(pose.tx(),floor.centerPose.ty(),pose.tz()))
                 originLat=number(p,"lat");originLng=number(p,"lng");northOffset=targetOffset
             }

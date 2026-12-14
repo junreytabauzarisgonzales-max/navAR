@@ -18,6 +18,10 @@ the mapped Main Gate → Registrar branches.
 AR mode places fixed, waist-high green chevrons along the selected walkway
 and marks upcoming turns in amber. Without a mapped route, an on-screen
 cue shows the direction to the entrance once GPS and heading are available.
+AR stays open beyond the mapped campus paths. For a distant entrance, it can
+show an approximate bearing while GPS improves. Follow pedestrian paths;
+the direction cue is not a walking route. Hold the phone upright and move it
+slowly over the walkway to place anchored chevrons automatically.
 Camera mode always uses that destination bearing. The mini-map shows the
 walking route when available.
 
@@ -52,8 +56,8 @@ python .\tools\import_ar_test_route.py 'C:\path\to\your-test-route.kml'
 flutter build apk --release --dart-define-from-file=.navar-test/route.json
 ```
 
-Tap **Get started → AR Test Destination → Start Navigation**. It appears in
-the gallery alongside the campus destinations. The test route uses real phone
+Tap **Get started → AR Test Destination → Start Navigation**. It is pinned at
+the top of the gallery alongside the campus destinations. The test route uses real phone
 GPS with the drawn path, turns, and arrival marker. Its 2D map shows the path
 and GPS position without downloading base-map tiles.
 Both the generated route file and any APK built from it contain the private

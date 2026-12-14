@@ -52,6 +52,8 @@ class NativeArSceneState extends State<NativeArScene> {
   Map<String, dynamic>? _models;
   String? _modelError;
   bool _routeChevronsVisible = false;
+  double? _nativeHeading;
+  DateTime? _nativeHeadingAt;
   @override
   void initState() {
     super.initState();
@@ -114,8 +116,17 @@ class NativeArSceneState extends State<NativeArScene> {
       if (mounted && call.method == 'frame' && call.arguments is Map) {
         final frame = Map<String, dynamic>.from(call.arguments as Map);
         final visible = frame['tracking'] == true && frame['arrowVisible'] == true;
-        if (visible != _routeChevronsVisible) {
-          setState(() => _routeChevronsVisible = visible);
+        final reported = frame['deviceHeading'];
+        final heading = reported is num && reported.isFinite ? reported.toDouble() : null;
+        _nativeHeadingAt = heading == null ? null : DateTime.now();
+        if (visible != _routeChevronsVisible ||
+            (widget.deviceHeading == null && heading != _nativeHeading)) {
+          setState(() {
+            _routeChevronsVisible = visible;
+            _nativeHeading = heading;
+          });
+        } else {
+          _nativeHeading = heading;
         }
         widget.onFrame(frame);
       }
@@ -183,7 +194,10 @@ class NativeArSceneState extends State<NativeArScene> {
               Text(_modelError!, style: const TextStyle(color: Colors.white)));
     }
     final models = _models;
-    final yaw = relativeYaw(_bearing, widget.deviceHeading ?? 0);
+    final nativeHeadingFresh = _nativeHeadingAt != null &&
+        DateTime.now().difference(_nativeHeadingAt!) <= const Duration(seconds: 2);
+    final heading = widget.deviceHeading ?? (nativeHeadingFresh ? _nativeHeading : null);
+    final yaw = relativeYaw(_bearing, heading ?? 0);
     return Stack(fit: StackFit.expand, children: [
       if (models != null)
         if (defaultTargetPlatform == TargetPlatform.android)
@@ -215,8 +229,8 @@ class NativeArSceneState extends State<NativeArScene> {
                      warning: widget.guidanceWarning ??
                          (widget.position == null
                              ? 'Waiting for GPS to locate you.'
-                             : widget.deviceHeading == null
-                            ? 'Waiting for compass. Follow the mini-map.'
+                              : heading == null
+                             ? 'Hold the phone upright and away from metal to get your heading.'
                             : null),
                     arrived: false))),
     ]);

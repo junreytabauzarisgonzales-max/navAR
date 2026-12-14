@@ -56,7 +56,8 @@ void main() {
         speed: 0,
         speedAccuracy: 0);
     Future<void> render({bool arrived = false, String? warning,
-        bool onMappedSegment = true, bool hasFix = true, bool hasRoute = true}) async {
+        bool onMappedSegment = true, bool hasFix = true, bool hasRoute = true,
+        double? heading = 270}) async {
       await tester.pumpWidget(MaterialApp(
           home: Scaffold(
               body: NativeArScene(
@@ -68,19 +69,20 @@ void main() {
                   recalibration: 0,
                   guidanceWarning: warning,
                   onMappedSegment: onMappedSegment,
-                  deviceHeading: warning == null ? 270 : null,
+                   deviceHeading: warning == null ? heading : null,
                   overlayPadding: EdgeInsets.zero,
                   arrived: arrived))));
       await tester.pump();
       await tester.pump();
     }
 
-    Future<void> frame({required bool tracking, required bool visible}) async {
+    Future<void> frame({required bool tracking, required bool visible, double? heading}) async {
       await messenger.handlePlatformMessage(
           channel!,
           codec.encodeMethodCall(MethodCall('frame', {
             'tracking': tracking,
-            'arrowVisible': visible,
+             'arrowVisible': visible,
+             'deviceHeading': heading,
           })),
           null);
       await tester.pump();
@@ -96,9 +98,12 @@ void main() {
     expect(packet!['lat'], isNull);
     expect(packet!['arrows'], isEmpty);
     expect(find.text('Waiting for GPS to locate you.'), findsOneWidget);
-    await render(hasRoute: false);
+    await render(hasRoute: false, heading: null);
+    await frame(tracking: false, visible: false, heading: 270);
     expect(find.text('Right · Direction to destination'), findsOneWidget);
     expect(packet!['arrows'], isEmpty);
+    await frame(tracking: false, visible: false);
+    expect(find.byType(ArChevronOverlay), findsNothing);
     await render();
     expect(find.byType(CameraModelArrow), findsNothing);
     expect(find.byType(ArChevronOverlay), findsOneWidget);

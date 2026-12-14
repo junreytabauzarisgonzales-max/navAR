@@ -20,6 +20,7 @@ class ApiService {
 
   Dio get client => _dio;
   bool useOnlineMapTilesFor(String destinationId) => true;
+  Poi? get pinnedDestination => null;
 
   Future<List<Poi>> getPois({
     String? search,

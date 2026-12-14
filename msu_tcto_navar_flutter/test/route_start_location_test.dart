@@ -48,6 +48,15 @@ void main() {
   setUp(() => original = GeolocatorPlatform.instance);
   tearDown(() => GeolocatorPlatform.instance = original);
 
+  test('approximate GPS enables distant bearings but not close ones or routing', () {
+    final approximate = fix(accuracy: 35);
+    expect(canShowDirection(approximate, 100), isTrue);
+    expect(canShowDirection(approximate, 20), isFalse);
+    expect(isUsableRoutePosition(approximate), isFalse);
+    expect(canShowDirection(fix(accuracy: 8, age: const Duration(seconds: 30)), 100), isFalse);
+    expect(canShowDirection(fix(accuracy: 8), 12), isTrue);
+  });
+
   test('a fresh accurate cached fix starts routing immediately', () async {
     final cached = fix(accuracy: 5);
     final location = TestLocation(cached);

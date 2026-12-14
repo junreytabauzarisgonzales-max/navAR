@@ -43,7 +43,8 @@ class LocalArTestApi extends ApiService {
   bool useOnlineMapTilesFor(String destinationId) => destinationId != _id &&
       (_campusApi?.useOnlineMapTilesFor(destinationId) ?? false);
 
-  Poi get _destination => Poi(
+  @override
+  Poi get pinnedDestination => Poi(
       id: _id,
       name: 'AR Test Destination',
       building: '',
@@ -56,7 +57,7 @@ class LocalArTestApi extends ApiService {
   @override
   Future<List<Poi>> getPois({String? search, String? category, String? zone,
       double? userLat, double? userLng}) async {
-    final poi = _destination;
+    final poi = pinnedDestination;
     final matches = poi.name.toLowerCase().contains(search?.trim().toLowerCase() ?? '') &&
         (category == null || category == 'All' || category == poi.category) &&
         (zone == null || zone == 'All' || zone == poi.zone);

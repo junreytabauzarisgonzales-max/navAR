@@ -106,8 +106,9 @@ private class CampusArView: NSObject, FlutterPlatformView, ARSCNViewDelegate, AR
         let p = packet
         guard case .normal = frame.camera.trackingState else { groundNode?.isHidden = true; report(time, status: "Move slowly to restore AR tracking", tracking: false); return }
         let accuracy = value(p, "accuracy")
-        guard accuracy > 0, accuracy <= 10 else { groundNode?.isHidden = true; report(time, status: "Waiting for GPS accuracy within 10 m", tracking: false); return }
-        guard Date().timeIntervalSince1970 * 1000 - value(p, "timestamp") <= 15000 else { groundNode?.isHidden = true; report(time, status: "Waiting for a fresh GPS fix", tracking: false); return }
+        guard accuracy > 0, accuracy <= 10 else { groundNode?.isHidden = true; report(time, status: "Improving GPS for walkway arrows. Try an open area.", tracking: false); return }
+        let fixAge = Date().timeIntervalSince1970 * 1000 - value(p, "timestamp")
+        guard (-5000.0...15000.0).contains(fixAge) else { groundNode?.isHidden = true; report(time, status: "Finding your current location", tracking: false); return }
         let camera = frame.camera.transform
         if groundAnchor == nil {
             let planes = frame.anchors.compactMap { $0 as? ARPlaneAnchor }.filter { plane in
