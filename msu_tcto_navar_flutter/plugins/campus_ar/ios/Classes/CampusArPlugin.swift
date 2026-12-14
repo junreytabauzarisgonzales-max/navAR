@@ -37,6 +37,7 @@ private class CampusArView: NSObject, FlutterPlatformView, ARSCNViewDelegate, AR
     let pin = SCNNode()
     var lastEvent: TimeInterval = 0
     var arrowTemplate = SCNNode()
+    var turnArrowTemplate = SCNNode()
     var pinMaterials: [(SCNMaterial, UIColor)] = []
     var observers: [NSObjectProtocol] = []
     var active = true
@@ -66,6 +67,7 @@ private class CampusArView: NSObject, FlutterPlatformView, ARSCNViewDelegate, AR
             } else { result(FlutterMethodNotImplemented) }
         }
         arrowTemplate = makeModel(packet["arrowModel"])
+        turnArrowTemplate = makeModel(packet["arrowModel"], turn: true)
         let destinationModel = makeModel(packet["pinModel"])
         pin.addChildNode(destinationModel)
         destinationModel.enumerateChildNodes { node, _ in
@@ -127,13 +129,21 @@ private class CampusArView: NSObject, FlutterPlatformView, ARSCNViewDelegate, AR
         guard let root = groundNode else { return }
         root.isHidden = false
         let points = p["arrows"] as? [[String: Any]] ?? []
-        while arrows.count < points.count { let arrow = arrowTemplate.clone(); root.addChildNode(arrow); arrows.append(arrow) }
+        while arrows.count < points.count {
+            let arrow = SCNNode()
+            arrow.addChildNode(arrowTemplate.clone())
+            arrow.addChildNode(turnArrowTemplate.clone())
+            root.addChildNode(arrow)
+            arrows.append(arrow)
+        }
         while arrows.count > points.count { arrows.removeLast().removeFromParentNode() }
         let bearing = value(p,"bearing")
         for (index, point) in points.enumerated() {
             arrows[index].opacity = CGFloat((point["opacity"] as? NSNumber)?.doubleValue ?? 1)
-            let hoverHeight = Float(0.95 + 0.07 * sin(time * 2.5 - Double(index) * 0.35))
-            arrows[index].simdPosition = world(value(point,"lat"), value(point,"lng"), hoverHeight)
+            let turn = value(point, "turn") > 0
+            arrows[index].childNodes[0].isHidden = turn
+            arrows[index].childNodes[1].isHidden = !turn
+            arrows[index].simdPosition = world(value(point,"lat"), value(point,"lng"), 0.95)
             arrows[index].simdOrientation = simd_quatf(angle: -Float(value(point,"bearing") * .pi / 180), axis: SIMD3(0,1,0))
         }
         let dest = p["destination"] as? [String: Any] ?? [:]
@@ -177,7 +187,7 @@ private class CampusArView: NSObject, FlutterPlatformView, ARSCNViewDelegate, AR
         // ARKit gravityAndHeading: +X east, -Z north, +Y up.
         return SIMD3(Float(east), y, -Float(north))
     }
-    func makeModel(_ raw: Any?) -> SCNNode {
+    func makeModel(_ raw: Any?, turn: Bool = false) -> SCNNode {
         let root = SCNNode()
         for part in raw as? [[String: Any]] ?? [] {
             guard let positions = part["positions"] as? FlutterStandardTypedData,
@@ -189,7 +199,9 @@ private class CampusArView: NSObject, FlutterPlatformView, ARSCNViewDelegate, AR
             let element = SCNGeometryElement(indices: (0..<count).map { Int32($0) }, primitiveType: .triangles)
             let geometry = SCNGeometry(sources: [vertices, normalSource], elements: [element])
             let material = SCNMaterial()
-            material.diffuse.contents = UIColor(red: CGFloat(color[0].doubleValue), green: CGFloat(color[1].doubleValue), blue: CGFloat(color[2].doubleValue), alpha: CGFloat(color[3].doubleValue))
+            material.diffuse.contents = turn
+                ? UIColor(red: 1, green: 0.68, blue: 0.08, alpha: 1)
+                : UIColor(red: CGFloat(color[0].doubleValue), green: CGFloat(color[1].doubleValue), blue: CGFloat(color[2].doubleValue), alpha: CGFloat(color[3].doubleValue))
             material.isDoubleSided = true
             geometry.materials = [material]
             root.addChildNode(SCNNode(geometry: geometry))

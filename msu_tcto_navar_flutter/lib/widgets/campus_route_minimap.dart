@@ -11,12 +11,14 @@ class CampusRouteMinimap extends StatefulWidget {
     required this.destination,
     required this.waypoints,
     this.tileProvider,
+    this.showBaseMap = true,
   });
 
-  final LatLng user;
+  final LatLng? user;
   final LatLng destination;
   final List<LatLng> waypoints;
   final TileProvider? tileProvider;
+  final bool showBaseMap;
 
   @override
   State<CampusRouteMinimap> createState() => _CampusRouteMinimapState();
@@ -29,9 +31,9 @@ class _CampusRouteMinimapState extends State<CampusRouteMinimap> {
   @override
   void didUpdateWidget(CampusRouteMinimap oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.user == widget.user) return;
+    if (oldWidget.user == widget.user && oldWidget.destination == widget.destination) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _ready) _map.move(widget.user, _map.camera.zoom);
+      if (mounted && _ready) _map.move(widget.user ?? widget.destination, _map.camera.zoom);
     });
   }
 
@@ -45,14 +47,14 @@ class _CampusRouteMinimapState extends State<CampusRouteMinimap> {
   Widget build(BuildContext context) => FlutterMap(
         mapController: _map,
         options: MapOptions(
-          initialCenter: widget.user,
-          initialZoom: 18,
+          initialCenter: widget.user ?? widget.destination,
+           initialZoom: widget.showBaseMap ? 18 : 21,
           onMapReady: () => _ready = true,
           interactionOptions:
               const InteractionOptions(flags: InteractiveFlag.none),
         ),
         children: [
-          TileLayer(
+          if (widget.showBaseMap) TileLayer(
             urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
             userAgentPackageName: 'edu.msutcto.navar',
             tileProvider: widget.tileProvider,
@@ -73,8 +75,8 @@ class _CampusRouteMinimapState extends State<CampusRouteMinimap> {
               child: const Icon(Icons.location_pin,
                   color: Color(0xFFFFB300), size: 22),
             ),
-            Marker(
-              point: widget.user,
+             if (widget.user case final user?) Marker(
+               point: user,
               width: 20,
               height: 20,
               child: const Icon(
@@ -85,7 +87,7 @@ class _CampusRouteMinimapState extends State<CampusRouteMinimap> {
               ),
             ),
           ]),
-          const Align(
+          if (widget.showBaseMap) const Align(
             alignment: Alignment.bottomRight,
             child: ColoredBox(
               color: Colors.white,

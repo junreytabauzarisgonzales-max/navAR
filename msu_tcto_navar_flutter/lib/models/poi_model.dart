@@ -12,6 +12,7 @@ class Poi {
     this.distanceMeters,
     this.bearingDegrees,
     this.description = '',
+    this.indoorDirections = '',
     this.imageUrl,
     this.imageCaption,
     this.imageSource,
@@ -27,6 +28,7 @@ class Poi {
   final double? distanceMeters;
   final double? bearingDegrees;
   final String description;
+  final String indoorDirections;
   final String? imageUrl;
   final String? imageCaption;
   final String? imageSource;
@@ -37,6 +39,7 @@ class Poi {
     return Poi(
       id: json['id'] as String,
       description: json['description'] as String? ?? '',
+      indoorDirections: json['indoor_directions'] as String? ?? '',
       imageUrl: json['image_url'] as String?,
       imageCaption: json['image_caption'] as String?,
       imageSource: json['image_source'] as String?,

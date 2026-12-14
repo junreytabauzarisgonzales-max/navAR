@@ -7,21 +7,21 @@ is required.
 
 The first accurately located camera position and a detected horizontal ground
 plane establish a local GPS-to-world origin. East/north offsets use Earth radius
-6,371,000 m and longitude scaled by cos(latitude). The upright gold chevrons
-gently bob with their centers 0.95 m above this plane. The destination pin
+6,371,000 m and longitude scaled by cos(latitude). The upright green chevrons
+stay fixed 0.95 m above this plane, with amber markers at turns. The destination pin
 begins 1.75 m above the target's GPS coordinate, turns once every 16 seconds,
 and pulses gold on arrival. These heights are relative to a local plane, not
 surveyed building elevations.
 
 Android estimates true rear-camera heading from a magnetic rotation vector
 and geomagnetic declination. The camera's world yaw registers geographic north
-with the AR frame and smooths that alignment over time. Flutter provides a
+with the AR frame until the visitor taps Realign. Flutter provides a
 Kalman-filtered rear-camera heading when reliable; iOS uses north-aligned
 ARKit for world registration and the filtered heading for relative guidance.
 The plugin reports tracking and projected pin position to Flutter at up to 10 Hz.
 
-Flutter projects the user onto the active walkway and places up to four
-chevrons 2 m apart, starting about 2.5 m ahead and stopping before the turn.
+Flutter projects the user onto the active walkway and shows up to four
+fixed chevrons about 2 m apart, stopping before the turn.
 The application advances nodes within 3 m with GPS accuracy within 10 m. If
 the world-space trail is unavailable or out of view, Flutter displays the
 same chevron design as an on-screen direction cue using reliable GPS and

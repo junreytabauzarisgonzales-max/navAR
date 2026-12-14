@@ -26,10 +26,12 @@ void main() {
     final corner = distance.offset(start, 20, 0);
     final end = distance.offset(corner, 30, 90);
     final beforeCorner = distance.offset(start, 16, 0);
-    final incoming = nearbyRouteChevrons(beforeCorner, start, corner).single;
+    final incoming = nearbyRouteChevrons(beforeCorner, start, corner,
+        followingPoint: end).last;
     expect(incoming.position.latitude, lessThan(corner.latitude));
     expect(incoming.position.longitude, closeTo(corner.longitude, 1e-8));
     expect(incoming.bearing, closeTo(0, .01));
+    expect(incoming.atTurn, isTrue);
     final justBefore = distance.offset(corner, 1, 180);
     final lastCue = nearbyRouteChevrons(justBefore, start, corner).single;
     expect(distance(lastCue.position, corner), closeTo(.45, .05));
@@ -38,6 +40,14 @@ void main() {
     expect(outgoing.first.bearing, closeTo(90, .01));
     expect(nearbyRouteChevrons(corner, corner, corner), isEmpty);
     expect(nearbyRouteChevrons(corner, null, end), isEmpty);
+  });
+
+  test('GPS movement does not move markers that are still ahead', () {
+    final end = distance.offset(start, 30, 0);
+    final first = nearbyRouteChevrons(start, start, end);
+    final next = nearbyRouteChevrons(distance.offset(start, 2, 0), start, end);
+    expect(next.take(3).map((arrow) => arrow.position),
+        first.skip(1).map((arrow) => arrow.position));
   });
   test('Relative yaw and yaw SLERP cross north by the shortest arc', () {
     expect(relativeYaw(5, 355), 10);

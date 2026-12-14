@@ -13,21 +13,25 @@ double slerpYaw(double current, double target, double amount) {
 }
 
 class GroundArrow {
-  const GroundArrow(this.position, this.bearing, {this.opacity = 1});
+  const GroundArrow(this.position, this.bearing,
+      {this.opacity = 1, this.atTurn = false});
   final LatLng position;
   final double bearing;
   final double opacity;
+  final bool atTurn;
   Map<String, double> toJson() => {
         'lat': position.latitude,
         'lng': position.longitude,
         'bearing': bearing,
         'opacity': opacity,
+        'turn': atTurn ? 1 : 0,
       };
 }
 
 /// Place a short trail on the active walkway, with room for each chevron's tip
 /// before the turn. Project GPS onto the segment to keep cues on the walkway.
-List<GroundArrow> nearbyRouteChevrons(LatLng user, LatLng? start, LatLng? end) {
+List<GroundArrow> nearbyRouteChevrons(LatLng user, LatLng? start, LatLng? end,
+    {LatLng? followingPoint}) {
   if (start == null || end == null || start == end) return const [];
   const distance = Distance(roundResult: false);
   final length = distance(start, end);
@@ -37,13 +41,25 @@ List<GroundArrow> nearbyRouteChevrons(LatLng user, LatLng? start, LatLng? end) {
   final projected = distance.offset(start, along, bearing);
   final remaining = length - along;
   if (remaining < .8 || distance(user, projected) > 8) return const [];
-  final limit = remaining - .45;
-  final first = math.min(2.5, limit);
-  return [
-    for (var i = 0; i < arChevronCount && first + i * 2 <= limit; i++)
-      GroundArrow(distance.offset(start, along + first + i * 2, bearing),
-          bearing % 360),
-  ];
+  final limit = length - .45;
+  final outgoing = followingPoint != null && followingPoint != end
+      ? distance.bearing(end, followingPoint)
+      : bearing;
+  final turn = ((outgoing - bearing + 540) % 360 - 180).abs() >= 35;
+  // Fixed positions on the segment, not offsets from the latest GPS fix.
+  // Reserve a fixed spot just before the bend for the amber marker.
+  final markers = <GroundArrow>[];
+  final first = math.max(0, ((along + 1 - 2.5) / 2).ceil());
+  for (var i = first; markers.length < arChevronCount; i++) {
+    final at = 2.5 + i * 2;
+    if (at > limit - (turn ? 1.25 : 0) || at > along + 9) break;
+    markers.add(GroundArrow(distance.offset(start, at, bearing), bearing % 360));
+  }
+  if ((markers.isEmpty || turn) && markers.length < arChevronCount && limit <= along + 9) {
+    markers.add(GroundArrow(distance.offset(start, limit, bearing), bearing % 360,
+        atTurn: turn));
+  }
+  return markers;
 }
 
 /// One outgoing arrow at each remaining intermediate route node.

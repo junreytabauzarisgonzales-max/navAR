@@ -18,7 +18,9 @@ class RouteFollowingMap extends StatefulWidget {
       this.tileProvider,
       this.overlayPadding = EdgeInsets.zero,
       this.locationError = false,
-      this.recalculating = false});
+      this.recalculating = false,
+      this.remainingOnly = false,
+      this.showBaseMap = true});
   final EdgeInsets overlayPadding;
   final TileProvider? tileProvider;
   final RouteModel route;
@@ -26,6 +28,8 @@ class RouteFollowingMap extends StatefulWidget {
   final LatLng destination;
   final int nextWaypoint;
   final bool locationError, recalculating;
+  final bool remainingOnly;
+  final bool showBaseMap;
   final VoidCallback onRecalculate;
   @override
   State<RouteFollowingMap> createState() => _RouteFollowingMapState();
@@ -93,7 +97,9 @@ class _RouteFollowingMapState extends State<RouteFollowingMap>
     } else {
       setState(() {
         _displayed = _match.position;
-        _displayedAlong = _match.alongMeters;
+        if (!widget.remainingOnly || _match.snapped) {
+          _displayedAlong = _match.alongMeters;
+        }
       });
       _center();
     }
@@ -104,6 +110,7 @@ class _RouteFollowingMapState extends State<RouteFollowingMap>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.route != widget.route) {
       _matcher = RouteLocationMatcher(widget.route.waypoints);
+      _displayedAlong = 0;
       _update(animate: false);
     } else if (oldWidget.position != widget.position ||
         oldWidget.nextWaypoint != widget.nextWaypoint ||
@@ -124,6 +131,14 @@ class _RouteFollowingMapState extends State<RouteFollowingMap>
   Widget build(BuildContext context) {
     final gps = LatLng(widget.position.latitude, widget.position.longitude);
     final accuracy = widget.position.accuracy;
+    final points = widget.route.waypoints;
+    final remaining = widget.remainingOnly && points.length > 1
+        ? <LatLng>[
+            _matcher.pointAt(_displayedAlong),
+            for (var i = 1; i < points.length; i++)
+              if (_matcher.lengths[i] > _displayedAlong) points[i],
+          ]
+        : points;
     final status = !_match.reliable
         ? 'GPS uncertain - showing last reported position'
         : _match.offRoute
@@ -136,7 +151,7 @@ class _RouteFollowingMapState extends State<RouteFollowingMap>
           mapController: _map,
           options: MapOptions(
               initialCenter: _displayed,
-              initialZoom: 18,
+               initialZoom: widget.showBaseMap ? 18 : 21,
               onMapReady: () {
                 _ready = true;
               },
@@ -144,13 +159,13 @@ class _RouteFollowingMapState extends State<RouteFollowingMap>
                 if (hasGesture && _follow) setState(() => _follow = false);
               }),
           children: [
-            TileLayer(
+             if (widget.showBaseMap) TileLayer(
                 tileProvider: widget.tileProvider,
                 urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                 userAgentPackageName: 'msu_tcto_navar_flutter'),
-            PolylineLayer(polylines: [
+            if (remaining.length > 1) PolylineLayer(polylines: [
               Polyline(
-                  points: widget.route.waypoints,
+                   points: remaining,
                   color: AppColors.maroon,
                   strokeWidth: 5)
             ]),
@@ -187,7 +202,7 @@ class _RouteFollowingMapState extends State<RouteFollowingMap>
                   child: const Icon(Icons.location_on,
                       color: AppColors.maroon, size: 40)),
             ]),
-            Padding(
+             if (widget.showBaseMap) Padding(
                 padding: EdgeInsets.only(bottom: widget.overlayPadding.bottom),
                 child: const RichAttributionWidget(attributions: [
                   TextSourceAttribution('OpenStreetMap contributors')

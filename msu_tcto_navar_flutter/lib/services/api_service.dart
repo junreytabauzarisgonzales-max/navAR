@@ -19,6 +19,7 @@ class ApiService {
   final Dio _dio;
 
   Dio get client => _dio;
+  bool useOnlineMapTilesFor(String destinationId) => true;
 
   Future<List<Poi>> getPois({
     String? search,
@@ -73,16 +74,43 @@ class ApiService {
     }
   }
 
+  Future<List<RouteModel>> getRouteOptions({
+    required double startLat,
+    required double startLng,
+    required String destinationId,
+  }) async {
+    try {
+      final response = await _dio.get<List<dynamic>>('route/options',
+          queryParameters: {
+            'start_lat': startLat,
+            'start_lng': startLng,
+            'destination_id': destinationId,
+          });
+      return (response.data ?? const [])
+          .cast<Map<String, dynamic>>()
+          .map(RouteModel.fromJson)
+          .toList();
+    } on DioException catch (error) {
+      final data = error.response?.data;
+      if (error.response?.statusCode == 404 && data is Map && data['detail'] == 'Not Found') {
+        throw StateError('The updated campus map is not available on this server yet.');
+      }
+      throw ApiException('Unable to find route options', error);
+    }
+  }
+
   Future<RouteModel> reroute(
       {required double currentLat,
       required double currentLng,
-      required String destinationId}) async {
+      required String destinationId,
+      String? routeKey}) async {
     try {
       final response =
           await _dio.get<Map<String, dynamic>>('reroute', queryParameters: {
         'current_lat': currentLat,
         'current_lng': currentLng,
         'destination_id': destinationId,
+        if (routeKey != null) 'route_key': routeKey,
       });
       return RouteModel.fromJson(response.data ?? const {});
     } on DioException catch (error) {

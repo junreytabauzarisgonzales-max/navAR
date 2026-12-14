@@ -7,6 +7,9 @@ class RouteModel {
     required this.estimatedWalkTimeMinutes,
     required this.waypoints,
     required this.turnInstructions,
+    this.routeKey,
+    this.routeLabel,
+    this.hasApproach = false,
   });
 
   final String destinationId;
@@ -14,16 +17,24 @@ class RouteModel {
   final double estimatedWalkTimeMinutes;
   final List<LatLng> waypoints;
   final List<String> turnInstructions;
+  final String? routeKey, routeLabel;
+  final bool hasApproach;
 
   LatLng? get arrivalPoint => waypoints.isEmpty ? null : waypoints.last;
 
   factory RouteModel.fromJson(Map<String, dynamic> json) {
     final rawWaypoints = json['waypoints'] as List<dynamic>? ?? const [];
+    final snapPoint = (json['start_snap'] as Map?)?['point'] as Map?;
+    final rawStart = rawWaypoints.firstOrNull as Map?;
     final rawInstructions = (json['turn_instructions'] ??
             json['turn_by_turn_instructions']) as List<dynamic>? ??
         const [];
 
     return RouteModel(
+      routeKey: json['route_key'] as String?,
+      routeLabel: json['route_label'] as String?,
+      hasApproach: snapPoint != null && rawStart != null &&
+          (snapPoint['lat'] != rawStart['lat'] || snapPoint['lng'] != rawStart['lng']),
       destinationId: json['destination_id'] as String,
       totalDistanceMeters: (json['total_distance_meters'] as num).toDouble(),
       estimatedWalkTimeMinutes:

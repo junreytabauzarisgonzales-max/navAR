@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:geolocator/geolocator.dart';
 
-bool _usable(Position position) {
+bool isUsableRoutePosition(Position position) {
   final age = DateTime.now().difference(position.timestamp);
   return !age.isNegative &&
       age <= const Duration(seconds: 15) &&
@@ -11,7 +11,7 @@ bool _usable(Position position) {
       position.accuracy <= 15;
 }
 
-Future<Position> getRouteStartLocation() async {
+Future<void> ensureRouteLocationPermission() async {
   if (!await Geolocator.isLocationServiceEnabled()) {
     throw StateError('Enable location services and try again.');
   }
@@ -23,20 +23,28 @@ Future<Position> getRouteStartLocation() async {
       permission == LocationPermission.deniedForever) {
     throw StateError('Allow precise location access in Settings and try again.');
   }
+}
 
-  Position? cached;
+Future<Position?> cachedRouteStartLocation() async {
   try {
-    cached = await Geolocator.getLastKnownPosition()
+    final cached = await Geolocator.getLastKnownPosition()
         .timeout(const Duration(seconds: 1), onTimeout: () => null);
+    return cached != null && isUsableRoutePosition(cached) ? cached : null;
   } catch (_) {
     // Not all platforms supply a cached position. Listen for a live fix instead.
+    return null;
   }
-  if (cached != null && _usable(cached)) return cached;
+}
+
+Future<Position> getRouteStartLocation() async {
+  await ensureRouteLocationPermission();
+  final cached = await cachedRouteStartLocation();
+  if (cached != null) return cached;
 
   return Geolocator.getPositionStream(
           locationSettings:
               const LocationSettings(accuracy: LocationAccuracy.high))
-      .where(_usable)
+      .where(isUsableRoutePosition)
       .timeout(const Duration(seconds: 20), onTimeout: (sink) {
     sink.addError(
         TimeoutException('GPS is still weak. Move outdoors and try again.'));

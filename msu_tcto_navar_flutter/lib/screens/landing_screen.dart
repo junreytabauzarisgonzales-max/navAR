@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../services/local_ar_test_api.dart';
 import '../widgets/brand_header.dart';
 import 'destination_grid_screen.dart';
 
@@ -97,8 +98,8 @@ class LandingScreen extends StatelessWidget {
                               child: FilledButton(
                                 onPressed: () => Navigator.of(context).push(
                                     MaterialPageRoute<void>(
-                                        builder: (_) =>
-                                            const DestinationGridScreen())),
+                                         builder: (_) => DestinationGridScreen(
+                                             apiService: LocalArTestApi.fromBuild()))),
                                 style: FilledButton.styleFrom(
                                     backgroundColor: Colors.white,
                                     foregroundColor: const Color(0xFF8D005D),

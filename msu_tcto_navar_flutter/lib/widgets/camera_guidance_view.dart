@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'camera_model_arrow.dart';
+import 'ar_chevron_overlay.dart';
 
 /// Camera-only guidance; no ARCore session or ground-plane anchors required.
 class CameraGuidanceView extends StatefulWidget {
@@ -11,12 +12,14 @@ class CameraGuidanceView extends StatefulWidget {
       required this.warning,
       required this.arrived,
       required this.onStatus,
-      required this.onMap});
+      required this.onMap,
+      this.destinationCompass = false});
   final double yaw;
   final String? warning;
   final bool arrived;
   final ValueChanged<String> onStatus;
   final VoidCallback onMap;
+  final bool destinationCompass;
   @override
   State<CameraGuidanceView> createState() => CameraGuidanceViewState();
 }
@@ -60,8 +63,9 @@ class CameraGuidanceViewState extends State<CameraGuidanceView>
           return;
         }
         setState(() => _camera = pending);
-        widget.onStatus(
-            'Camera guidance uses GPS and compass. Follow the mini-map at corners.');
+         widget.onStatus(widget.destinationCompass
+             ? 'The arrow points to the entrance. Follow the mini-map for walkways.'
+             : 'Camera guidance uses GPS and compass. Follow the mini-map at corners.');
       } catch (_) {
         await pending?.dispose();
         if (mounted && request == _request) {
@@ -133,7 +137,10 @@ class CameraGuidanceViewState extends State<CameraGuidanceView>
             top: 205,
             bottom: 170,
             child: CameraGuidanceOverlay(
-                yaw: widget.yaw,
+                 yaw: widget.yaw,
+                 directionCue: widget.destinationCompass
+                     ? ArChevronOverlay(yaw: widget.yaw, destinationCompass: true)
+                     : null,
                 warning: widget.warning,
                 arrived: widget.arrived)),
     ]);

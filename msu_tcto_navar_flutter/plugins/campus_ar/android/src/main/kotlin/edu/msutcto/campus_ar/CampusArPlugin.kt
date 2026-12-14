@@ -219,22 +219,22 @@ private class CampusArView(private val activity: Activity, messenger: BinaryMess
                 originLat=number(p,"lat");originLng=number(p,"lng");northOffset=targetOffset
             }
             if(anchor?.trackingState!=TrackingState.TRACKING) { report("Ground tracking paused — scan the ground",false,null,device,bearing);return }
-            northOffset=smoothAngle(northOffset!!,targetOffset,.015)
+            // Keep north registration fixed until Realign; turning the camera
+            // must not swivel the trail around its ground anchor.
             camera.getViewMatrix(view,0);camera.getProjectionMatrix(projection,0,.1f,10000f);Matrix.multiplyMM(vp,0,projection,0,view,0)
             glEnable(GL_DEPTH_TEST);glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA)
             val time=(System.nanoTime()-animationStart)/1e9
             var arrowVisible=false
-            (p["arrows"] as? List<*> ?: emptyList<Any>()).forEachIndexed { index, raw ->
-                val point=raw as? Map<*,*> ?: return@forEachIndexed
+            (p["arrows"] as? List<*> ?: emptyList<Any>()).forEach { raw ->
+                val point=raw as? Map<*,*> ?: return@forEach
                 val opacity=(point["opacity"] as? Number)?.toFloat()?.coerceIn(0f,1f) ?: 1f
-                if (opacity <= 0f) return@forEachIndexed
+                if (opacity <= 0f) return@forEach
                 // A -Z-facing model uses world yaw = -(geographic bearing + north registration).
                 // Camera projection then yields bearing - device heading, without applying heading twice.
                 val pointYaw=-Math.toRadians(wrap(number(point,"bearing")+northOffset!!))
                 val pointRotation=Pose.makeRotation(0f,sin(pointYaw/2).toFloat(),0f,cos(pointYaw/2).toFloat())
-                val hoverHeight=(.95 + .07 * sin(time * 2.5 - index * .35)).toFloat()
-                val position=world(number(point,"lat"),number(point,"lng"),hoverHeight)
-                draw(arrowModel,position,pointRotation,opacity=opacity)
+                val position=world(number(point,"lat"),number(point,"lng"),.95f)
+                draw(arrowModel,position,pointRotation,opacity=opacity,glow=if(number(point,"turn")>0) .9f else 0f)
                 if (project(position)?.all { it in 0.0..1.0 } == true && arrowModel.isNotEmpty()) arrowVisible=true
             }
             val dest=p["destination"] as? Map<*,*> ?: emptyMap<Any,Any>()

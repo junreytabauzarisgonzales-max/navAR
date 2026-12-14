@@ -8,7 +8,7 @@ class DestinationEntry {
   String get title => isBuilding ? poi.building : poi.name;
   String get subtitle => isBuilding
       ? '${offices!.length} destination${offices!.length == 1 ? "" : "s"} in this building'
-      : '${poi.building} - ${poi.floor}';
+      : [poi.building, poi.floor].where((part) => part.trim().isNotEmpty).join(' - ');
 }
 
 /// Buildings are derived from real POI records; office IDs and coordinates stay intact.

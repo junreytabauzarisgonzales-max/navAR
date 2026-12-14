@@ -4,8 +4,7 @@ import '../models/poi_model.dart';
 import '../core/config/app_config.dart';
 import '../services/api_service.dart';
 import '../services/destination_catalog.dart';
-import '../services/route_start_location.dart';
-import 'ar_nav_screen.dart';
+import 'destination_details_screen.dart';
 
 class DestinationGridScreen extends StatefulWidget {
   const DestinationGridScreen({super.key, this.apiService});
@@ -22,8 +21,6 @@ class _DestinationGridScreenState extends State<DestinationGridScreen> {
   String _category = 'All';
   String? _error;
   bool _loading = true;
-  String? _openingStatus;
-  bool get _opening => _openingStatus != null;
   int _request = 0;
   @override
   void initState() {
@@ -58,41 +55,9 @@ class _DestinationGridScreenState extends State<DestinationGridScreen> {
     }
   }
 
-  Future<void> _select(Poi poi) async {
-    if (_opening) return;
-    setState(() => _openingStatus = 'Getting your location…');
-    try {
-      final position = await getRouteStartLocation();
-      if (!mounted) return;
-      setState(() => _openingStatus = 'Finding your route…');
-      final route = await _api.getRoute(
-          startLat: position.latitude,
-          startLng: position.longitude,
-          destinationId: poi.id);
-      if (!mounted) return;
-      if (route.waypoints.isEmpty) {
-        throw StateError('No walkway route available.');
-      }
-      await Navigator.push(
-          context,
-          MaterialPageRoute<void>(
-              builder: (_) => ArNavScreen(
-                  poi: poi, route: route, initialPosition: position)));
-    } catch (e) {
-      if (mounted) {
-        final message = switch (e) {
-          StateError(:final message) => message.toString(),
-          TimeoutException(:final message) => message ?? 'Please try again.',
-          ApiException() => e.toString(),
-          _ => 'Unable to start navigation. Check location settings and try again.',
-        };
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(message)));
-      }
-    } finally {
-      if (mounted) setState(() => _openingStatus = null);
-    }
-  }
+  Future<void> _select(Poi poi) => Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+          builder: (_) => DestinationDetailsScreen(poi: poi, api: _api)));
 
   Future<void> _openEntry(DestinationEntry entry) async {
     if (!entry.isBuilding) {
@@ -123,7 +88,7 @@ class _DestinationGridScreenState extends State<DestinationGridScreen> {
                           ListTile(
                               leading: const Icon(Icons.meeting_room_outlined),
                               title: Text(office.name),
-                              subtitle: Text(office.floor),
+                              subtitle: office.floor.isEmpty ? null : Text(office.floor),
                               trailing: const Icon(Icons.chevron_right),
                               onTap: () => Navigator.pop(sheet, office)),
                       ])),
@@ -161,7 +126,7 @@ class _DestinationGridScreenState extends State<DestinationGridScreen> {
       appBar: AppBar(title: const Text('Choose your destination'), actions: [
         IconButton(
             tooltip: 'Refresh destinations',
-            onPressed: _loading || _opening ? null : _load,
+             onPressed: _loading ? null : _load,
             icon: const Icon(Icons.refresh))
       ]),
       body: Column(children: [
@@ -208,11 +173,6 @@ class _DestinationGridScreenState extends State<DestinationGridScreen> {
               child: Text(
                   '${entries.length} destination${entries.length == 1 ? "" : "s"}',
                   style: const TextStyle(color: Colors.white70))),
-        if (_opening) ...[
-          Text(_openingStatus!, style: const TextStyle(color: Colors.white)),
-          LinearProgressIndicator(
-              color: const Color(0xFFFFB300), semanticsLabel: _openingStatus),
-        ],
         Expanded(
             child: _loading
                 ? const Center(child: CircularProgressIndicator())
@@ -247,9 +207,7 @@ class _DestinationGridScreenState extends State<DestinationGridScreen> {
                                   color: const Color(0xFF720044),
                                   clipBehavior: Clip.antiAlias,
                                   child: InkWell(
-                                      onTap: _opening
-                                          ? null
-                                          : () => _openEntry(entry),
+                                      onTap: () => _openEntry(entry),
                                       child: Column(
                                           crossAxisAlignment:
                                               CrossAxisAlignment.stretch,

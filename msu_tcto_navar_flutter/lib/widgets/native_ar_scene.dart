@@ -26,12 +26,16 @@ class NativeArScene extends StatefulWidget {
       required this.segmentStart,
       required this.guidanceWarning,
       this.deviceHeading,
+      this.followingPoint,
+      this.onMappedSegment = true,
       this.overlayPadding =
           const EdgeInsets.fromLTRB(24, 205, 24, 170),
       this.arrived = false});
-  final Position position;
+  final Position? position;
   final LatLng? segmentStart;
   final LatLng? nextPoint;
+  final LatLng? followingPoint;
+  final bool onMappedSegment;
   final LatLng destination;
   final ValueChanged<Map<String, dynamic>> onFrame;
   final int recalibration;
@@ -70,25 +74,31 @@ class NativeArSceneState extends State<NativeArScene> {
     }
   }
 
-  LatLng get _user => LatLng(widget.position.latitude, widget.position.longitude);
+  LatLng? get _user {
+    final position = widget.position;
+    return position == null ? null : LatLng(position.latitude, position.longitude);
+  }
 
   double get _bearing {
-    final next = widget.nextPoint;
-    return next == null ? 0 : const Distance().bearing(_user, next) % 360;
+    final user = _user;
+    final target = widget.nextPoint ?? widget.destination;
+    return user == null ? 0 : const Distance().bearing(user, target) % 360;
   }
 
   Map<String, dynamic> get _packet {
     final user = _user;
-    final chevrons = widget.arrived
+    final position = widget.position;
+    final chevrons = user == null || widget.arrived || !widget.onMappedSegment
         ? const <GroundArrow>[]
-        : nearbyRouteChevrons(user, widget.segmentStart, widget.nextPoint);
+        : nearbyRouteChevrons(user, widget.segmentStart, widget.nextPoint,
+            followingPoint: widget.followingPoint);
     return {
       'arrived': widget.arrived,
-      'lat': user.latitude,
-      'lng': user.longitude,
-      'accuracy': widget.position.accuracy,
+      if (user != null) 'lat': user.latitude,
+      if (user != null) 'lng': user.longitude,
+      'accuracy': position?.accuracy ?? 0.0,
       if (widget.deviceHeading != null) 'deviceHeading': widget.deviceHeading,
-      'timestamp': widget.position.timestamp.millisecondsSinceEpoch,
+      'timestamp': position?.timestamp.millisecondsSinceEpoch ?? 0,
       'bearing': _bearing,
       'arrows': [for (final chevron in chevrons) chevron.toJson()],
       'destination': {
@@ -138,6 +148,7 @@ class NativeArSceneState extends State<NativeArScene> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.nextPoint != widget.nextPoint ||
         oldWidget.segmentStart != widget.segmentStart ||
+        oldWidget.onMappedSegment != widget.onMappedSegment ||
         oldWidget.destination != widget.destination ||
         oldWidget.recalibration != widget.recalibration) {
       _routeChevronsVisible = false;
@@ -148,6 +159,8 @@ class NativeArSceneState extends State<NativeArScene> {
         oldWidget.destination != widget.destination ||
         oldWidget.deviceHeading != widget.deviceHeading ||
         oldWidget.segmentStart != widget.segmentStart ||
+        oldWidget.followingPoint != widget.followingPoint ||
+        oldWidget.onMappedSegment != widget.onMappedSegment ||
         oldWidget.arrived != widget.arrived) {
       _update();
     }
@@ -187,7 +200,7 @@ class NativeArSceneState extends State<NativeArScene> {
               onPlatformViewCreated: _created)
       else
         const SizedBox.expand(),
-      if (!_routeChevronsVisible && !widget.arrived && widget.nextPoint != null)
+      if (!_routeChevronsVisible && !widget.arrived)
         Positioned.fill(
             top: widget.overlayPadding.top,
             bottom: widget.overlayPadding.bottom,
@@ -196,9 +209,13 @@ class NativeArSceneState extends State<NativeArScene> {
             child: IgnorePointer(
                 child: CameraGuidanceOverlay(
                      yaw: yaw,
-                     directionCue: ArChevronOverlay(yaw: yaw),
-                    warning: widget.guidanceWarning ??
-                        (widget.deviceHeading == null
+                      directionCue: ArChevronOverlay(
+                          yaw: yaw, destinationCompass: widget.nextPoint == null,
+                          showTrail: true),
+                     warning: widget.guidanceWarning ??
+                         (widget.position == null
+                             ? 'Waiting for GPS to locate you.'
+                             : widget.deviceHeading == null
                             ? 'Waiting for compass. Follow the mini-map.'
                             : null),
                     arrived: false))),

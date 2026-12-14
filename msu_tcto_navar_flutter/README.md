@@ -10,12 +10,16 @@ with a dark direction HUD and a destination arrival sheet. Supported phones
 render floating route chevrons and a destination pin through ARCore/ARKit. See
 [Campus AR](plugins/campus_ar/README.md) for calibration and accuracy limits.
 
-Camera and AR guidance use accuracy-weighted Kalman filtering for GPS and
-rear-camera heading. Camera mode shows an on-screen direction cue. AR mode
-shows up to four upright gold 3D chevrons hovering along the active walkway,
-short of the next turn. While AR is scanning or the trail is out of sight, an
-on-screen preview of the chevrons points toward the next waypoint when GPS
-and heading are reliable. Use the mini-map or Map view when they aren't.
+Tap a gallery destination to see its details, then tap **Start Navigation**
+to open guidance right away. The app starts AR on supported phones and uses
+Map view otherwise. It looks for a walking route in the background, starting
+with the shortest available path. Tap **Route options** to switch between
+the mapped Main Gate → Registrar branches.
+AR mode places fixed, waist-high green chevrons along the selected walkway
+and marks upcoming turns in amber. Without a mapped route, an on-screen
+cue shows the direction to the entrance once GPS and heading are available.
+Camera mode always uses that destination bearing. The mini-map shows the
+walking route when available.
 
 Four destinations currently use labelled campus overview images.
 Photo credits are recorded in [SOURCES.md](assets/gallery/SOURCES.md).
@@ -37,6 +41,24 @@ navigation; the campus center is used only for the initial camera position.
 All builds use the [Vercel backend](https://msu-tcto-navar-backend.vercel.app/api/v1/pois)
 by default. Run `flutter run` or `flutter build apk --release` without a URL
 override to use it. Rebuild and reinstall any existing APK to pick up the new URL.
+
+### Walk a private AR test route
+
+Export one walking path and one destination pin as KML. From the Flutter
+directory, run:
+
+```powershell
+python .\tools\import_ar_test_route.py 'C:\path\to\your-test-route.kml'
+flutter build apk --release --dart-define-from-file=.navar-test/route.json
+```
+
+Tap **Get started → AR Test Destination → Start Navigation**. It appears in
+the gallery alongside the campus destinations. The test route uses real phone
+GPS with the drawn path, turns, and arrival marker. Its 2D map shows the path
+and GPS position without downloading base-map tiles.
+Both the generated route file and any APK built from it contain the private
+coordinates. Build without that flag for campus-only distribution. GPS and
+compass accuracy still affect AR, especially on short routes.
 
 For local backend development, override the URL at build or run time with
 `--dart-define=API_BASE_URL=http://10.0.2.2:8000/api/v1` on an Android emulator,

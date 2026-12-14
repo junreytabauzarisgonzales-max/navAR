@@ -55,17 +55,19 @@ void main() {
         headingAccuracy: 0,
         speed: 0,
         speedAccuracy: 0);
-    Future<void> render({bool arrived = false, String? warning}) async {
+    Future<void> render({bool arrived = false, String? warning,
+        bool onMappedSegment = true, bool hasFix = true, bool hasRoute = true}) async {
       await tester.pumpWidget(MaterialApp(
           home: Scaffold(
               body: NativeArScene(
-                  position: position,
+                  position: hasFix ? position : null,
                   segmentStart: start,
-                  nextPoint: next,
+                  nextPoint: hasRoute ? next : null,
                   destination: next,
                   onFrame: (_) {},
                   recalibration: 0,
                   guidanceWarning: warning,
+                  onMappedSegment: onMappedSegment,
                   deviceHeading: warning == null ? 270 : null,
                   overlayPadding: EdgeInsets.zero,
                   arrived: arrived))));
@@ -84,12 +86,20 @@ void main() {
       await tester.pump();
     }
 
-    await render();
+    await render(hasFix: false, hasRoute: false);
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pump();
     await tester.pump();
     expect(find.byType(AndroidView), findsOneWidget);
     expect(viewsCreated, 1);
+    expect(packet!['accuracy'], 0);
+    expect(packet!['lat'], isNull);
+    expect(packet!['arrows'], isEmpty);
+    expect(find.text('Waiting for GPS to locate you.'), findsOneWidget);
+    await render(hasRoute: false);
+    expect(find.text('Right · Direction to destination'), findsOneWidget);
+    expect(packet!['arrows'], isEmpty);
+    await render();
     expect(find.byType(CameraModelArrow), findsNothing);
     expect(find.byType(ArChevronOverlay), findsOneWidget);
     expect(find.text('Right · next waypoint'), findsOneWidget);
@@ -98,6 +108,10 @@ void main() {
     expect(packet!['destination'], {'lat': next.latitude, 'lng': next.longitude});
     expect(trail.first['lat'], greaterThan(start.latitude));
     expect(trail.last['lat'], lessThan(next.latitude));
+    await render(onMappedSegment: false);
+    expect(packet!['arrows'], isEmpty);
+    await render();
+    expect(packet!['arrows'], hasLength(4));
     await frame(tracking: true, visible: false);
     expect(find.byType(ArChevronOverlay), findsOneWidget);
     await frame(tracking: true, visible: true);

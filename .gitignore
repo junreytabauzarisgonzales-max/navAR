@@ -2,6 +2,7 @@
 .env
 .env.*
 !.env.example
+/msu_tcto_navar_backend/env
 *.jks
 *.keystore
 key.properties
@@ -19,3 +20,9 @@ __pycache__/
 /msu_tcto_navar_backend/static/uploads/
 *.log
 *.pid
+
+# Reference clones (study only, untracked)
+_reference/
+
+# Private AR test coordinates
+/msu_tcto_navar_flutter/.navar-test/

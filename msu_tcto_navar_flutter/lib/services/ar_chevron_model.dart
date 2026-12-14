@@ -38,8 +38,8 @@ ArModel _buildChevron() {
     sides.triangle(a, c, d);
   }
   return ArModel([
-    faces.primitive([1, .82, .24, 1]),
-    sides.primitive([1, .52, .07, 1]),
+    faces.primitive([.47, 1, .24, 1]),
+    sides.primitive([.16, .77, .14, 1]),
   ]);
 }
 
