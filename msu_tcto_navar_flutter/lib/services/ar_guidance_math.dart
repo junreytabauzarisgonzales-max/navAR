@@ -31,7 +31,7 @@ class GroundArrow {
 /// Place a short trail on the active walkway, with room for each chevron's tip
 /// before the turn. Project GPS onto the segment to keep cues on the walkway.
 List<GroundArrow> nearbyRouteChevrons(LatLng user, LatLng? start, LatLng? end,
-    {LatLng? followingPoint}) {
+    {LatLng? followingPoint, List<LatLng> ahead = const []}) {
   if (start == null || end == null || start == end) return const [];
   const distance = Distance(roundResult: false);
   final length = distance(start, end);
@@ -41,6 +41,29 @@ List<GroundArrow> nearbyRouteChevrons(LatLng user, LatLng? start, LatLng? end,
   final projected = distance.offset(start, along, bearing);
   final remaining = length - along;
   if (remaining < .8 || distance(user, projected) > 8) return const [];
+  final markers = _segmentChevrons(start, end, followingPoint,
+      along: along, lookAhead: ahead.isEmpty ? 9 : 18, count: arChevronCount);
+  // Keep the trail visible across the next bend without joining two legs
+  // diagonally. Upcoming legs use the same fixed spacing as the active leg.
+  var available = 18 - remaining;
+  var previous = end;
+  for (var i = 0; i < ahead.length && available > .8 && markers.length < 8; i++) {
+    final next = ahead[i];
+    markers.addAll(_segmentChevrons(previous, next,
+        i + 1 < ahead.length ? ahead[i + 1] : null,
+        along: 0, lookAhead: available, count: math.min(4, 8 - markers.length)));
+    available -= distance(previous, next);
+    previous = next;
+  }
+  return markers;
+}
+
+List<GroundArrow> _segmentChevrons(LatLng start, LatLng end, LatLng? followingPoint,
+    {required double along, required double lookAhead, required int count}) {
+  const distance = Distance(roundResult: false);
+  final length = distance(start, end);
+  if (length - along < .8) return [];
+  final bearing = distance.bearing(start, end);
   final limit = length - .45;
   final outgoing = followingPoint != null && followingPoint != end
       ? distance.bearing(end, followingPoint)
@@ -50,12 +73,12 @@ List<GroundArrow> nearbyRouteChevrons(LatLng user, LatLng? start, LatLng? end,
   // Reserve a fixed spot just before the bend for the amber marker.
   final markers = <GroundArrow>[];
   final first = math.max(0, ((along + 1 - 2.5) / 2).ceil());
-  for (var i = first; markers.length < arChevronCount; i++) {
+  for (var i = first; markers.length < count; i++) {
     final at = 2.5 + i * 2;
-    if (at > limit - (turn ? 1.25 : 0) || at > along + 9) break;
+    if (at > limit - (turn ? 1.25 : 0) || at > along + lookAhead) break;
     markers.add(GroundArrow(distance.offset(start, at, bearing), bearing % 360));
   }
-  if ((markers.isEmpty || turn) && markers.length < arChevronCount && limit <= along + 9) {
+  if ((markers.isEmpty || turn) && markers.length < count && limit <= along + lookAhead) {
     markers.add(GroundArrow(distance.offset(start, limit, bearing), bearing % 360,
         atTurn: turn));
   }

@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../models/poi_model.dart';
-import '../core/config/app_config.dart';
 import '../services/api_service.dart';
 import '../services/destination_catalog.dart';
+import '../widgets/poi_image.dart';
 import 'destination_details_screen.dart';
 
 class DestinationGridScreen extends StatefulWidget {
@@ -97,17 +97,14 @@ class _DestinationGridScreenState extends State<DestinationGridScreen> {
   }
 
   Widget _thumbnail(Poi poi) {
+    if (poi.imageUrl?.isNotEmpty == true) {
+      return PoiImage(poi: poi, showCaption: false);
+    }
     Widget local() => Image.asset('assets/buildings/${poi.id}.jpg',
         fit: BoxFit.cover,
         errorBuilder: (_, error, stack) => const Center(
             child:
                 Icon(Icons.location_city, color: Color(0xFFFFB300), size: 48)));
-    final url = poi.imageUrl;
-    if (url != null && url.startsWith('/static/')) {
-      final uri = Uri.parse(AppConfig.apiBaseUrl).resolve(url);
-      return Image.network(uri.toString(),
-          fit: BoxFit.cover, errorBuilder: (_, error, stack) => local());
-    }
     return local();
   }
 

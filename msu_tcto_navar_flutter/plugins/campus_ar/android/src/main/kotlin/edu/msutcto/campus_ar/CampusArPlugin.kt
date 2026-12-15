@@ -237,19 +237,23 @@ private class CampusArView(private val activity: Activity, messenger: BinaryMess
                 draw(arrowModel,position,pointRotation,opacity=opacity,glow=if(number(point,"turn")>0) .9f else 0f)
                 if (project(position)?.all { it in 0.0..1.0 } == true && arrowModel.isNotEmpty()) arrowVisible=true
             }
-            val dest=p["destination"] as? Map<*,*> ?: emptyMap<Any,Any>()
-            val point=world(number(dest,"lat"),number(dest,"lng"),1.75f)
-            val pinYaw=time*2*PI/16
-            val pinRotation=Pose.makeRotation(0f,sin(pinYaw/2).toFloat(),0f,cos(pinYaw/2).toFloat())
-            val arrived=p["arrived"]==true
-            val pulse=(.5+.5*sin(time*3)).toFloat()
-            if(arrived) {
-                glDepthMask(false)
-                draw(pinModel,point,pinRotation,opacity=.15f+.15f*pulse,glow=1f,scale=1.08f+.04f*pulse)
-                glDepthMask(true)
+            var pinScreen: List<Double>? = null
+            if (p["showArrivalPin"] == true) {
+                val dest=p["destination"] as? Map<*,*> ?: emptyMap<Any,Any>()
+                val point=world(number(dest,"lat"),number(dest,"lng"),1.1f)
+                val pinYaw=time*2*PI/16
+                val pinRotation=Pose.makeRotation(0f,sin(pinYaw/2).toFloat(),0f,cos(pinYaw/2).toFloat())
+                val arrived=p["arrived"]==true
+                val pulse=(.5+.5*sin(time*3)).toFloat()
+                if(arrived) {
+                    glDepthMask(false)
+                    draw(pinModel,point,pinRotation,opacity=.15f+.15f*pulse,glow=1f,scale=1.08f+.04f*pulse)
+                    glDepthMask(true)
+                }
+                draw(pinModel,point,pinRotation,glow=if(arrived) .7f+.3f*pulse else 0f,scale=if(arrived) 1f+.04f*pulse else 1f)
+                pinScreen=project(floatArrayOf(point[0],point[1]+.9f,point[2]))
             }
-            draw(pinModel,point,pinRotation,glow=if(arrived) .7f+.3f*pulse else 0f,scale=if(arrived) 1f+.04f*pulse else 1f)
-            report("Ground tracking · GPS aligned",true,project(floatArrayOf(point[0],point[1]+.9f,point[2])),device,bearing,arrowVisible)
+            report("Ground tracking · GPS aligned",true,pinScreen,device,bearing,arrowVisible)
         } catch(e:Exception) { emit(mapOf("status" to "AR tracking unavailable: ${e.javaClass.simpleName}", "error" to true)) }
     }
     private fun world(lat:Double,lng:Double,y:Float):FloatArray {

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../constants/app_colors.dart';
+import '../core/config/app_config.dart';
 import '../models/poi_model.dart';
 
 class PoiImage extends StatelessWidget {
@@ -19,14 +20,18 @@ class PoiImage extends StatelessWidget {
           ]),
         );
     final image = poi.imageUrl;
+    final url = image != null && image.startsWith('/static/')
+        ? Uri.parse(AppConfig.apiBaseUrl).resolve(image)
+        : Uri.tryParse(image ?? '');
     return Stack(fit: StackFit.expand, children: [
       if (image != null && image.startsWith('assets/'))
         Image.asset(image,
             fit: BoxFit.cover,
             errorBuilder: fallback,
             semanticLabel: poi.imageCaption)
-      else if (image != null && Uri.tryParse(image)?.scheme == 'https')
-        Image.network(image,
+      else if (url != null && (url.scheme == 'https' ||
+          (image != null && image.startsWith('/static/') && url.scheme == 'http')))
+        Image.network(url.toString(),
             fit: BoxFit.cover,
             errorBuilder: fallback,
             semanticLabel: poi.imageCaption)

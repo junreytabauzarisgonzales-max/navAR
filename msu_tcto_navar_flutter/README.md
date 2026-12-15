@@ -15,8 +15,11 @@ to open guidance right away. The app starts AR on supported phones and uses
 Map view otherwise. It looks for a walking route in the background, starting
 with the shortest available path. Tap **Route options** to switch between
 the mapped Main Gate → Registrar branches.
-AR mode places fixed, waist-high green chevrons along the selected walkway
-and marks upcoming turns in amber. Without a mapped route, an on-screen
+AR mode places wide red chevrons at waist height along the selected walkway,
+including nearby segments around a turn. Amber marks an upcoming turn and a
+large red pin appears near the entrance. Tap the mini-map to open the full
+Map, or Information to check the destination's floor and office notes.
+Without a mapped route, an on-screen
 cue shows the direction to the entrance once GPS and heading are available.
 AR stays open beyond the mapped campus paths. For a distant entrance, it can
 show an approximate bearing while GPS improves. Follow pedestrian paths;

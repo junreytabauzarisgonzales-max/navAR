@@ -6,10 +6,12 @@ import '../widgets/poi_image.dart';
 import 'ar_nav_screen.dart';
 
 class DestinationDetailsScreen extends StatelessWidget {
-  const DestinationDetailsScreen({super.key, required this.poi, required this.api});
+  const DestinationDetailsScreen({super.key, required this.poi, required this.api,
+      this.informationOnly = false});
 
   final Poi poi;
   final ApiService api;
+  final bool informationOnly;
 
   @override
   Widget build(BuildContext context) {
@@ -34,7 +36,7 @@ class DestinationDetailsScreen extends StatelessWidget {
         const SizedBox(height: 12),
         const Text('Walking directions end at the outdoor entrance.'),
       ]),
-      bottomNavigationBar: SafeArea(
+      bottomNavigationBar: informationOnly ? null : SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
           child: FilledButton.icon(

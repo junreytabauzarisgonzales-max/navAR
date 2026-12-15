@@ -117,6 +117,44 @@ class LandingScreen extends StatelessWidget {
                                     ]),
                               )),
                         ),
+                        TextButton.icon(
+                          onPressed: () => showModalBottomSheet<void>(
+                            context: context,
+                            showDragHandle: true,
+                            builder: (context) => const SafeArea(
+                              child: SingleChildScrollView(
+                                padding: EdgeInsets.fromLTRB(16, 0, 16, 20),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    ListTile(title: Text('How to use NavAR')),
+                                    ListTile(
+                                      leading: Icon(Icons.location_on_outlined),
+                                      title: Text('Choose a destination'),
+                                      subtitle: Text(
+                                          'Open its details and tap Start Navigation.'),
+                                    ),
+                                    ListTile(
+                                      leading: Icon(Icons.view_in_ar),
+                                      title: Text('Point your phone along the walkway'),
+                                      subtitle: Text(
+                                          'Hold it upright and move slowly while AR finds the ground. Follow the red chevrons.'),
+                                    ),
+                                    ListTile(
+                                      leading: Icon(Icons.map_outlined),
+                                      title: Text('Check the map or destination details'),
+                                      subtitle: Text(
+                                          'Tap Map to see the route or Information for the floor and office notes.'),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                          icon: const Icon(Icons.help_outline, color: Colors.white),
+                          label: const Text('How to use AR',
+                              style: TextStyle(color: Colors.white)),
+                        ),
                         const SizedBox(height: 26),
                         const Text(
                             'MINDANAO STATE UNIVERSITY\nTAWI-TAWI COLLEGE OF TECHNOLOGY AND OCEANOGRAPHY',

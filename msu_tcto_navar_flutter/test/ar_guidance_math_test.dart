@@ -49,6 +49,22 @@ void main() {
     expect(next.take(3).map((arrow) => arrow.position),
         first.skip(1).map((arrow) => arrow.position));
   });
+
+  test('the visible trail continues around a corner on mapped legs only', () {
+    final corner = distance.offset(start, 8, 0);
+    final end = distance.offset(corner, 16, 90);
+    final cues = nearbyRouteChevrons(start, start, corner,
+        followingPoint: end, ahead: [end]);
+    final turn = cues.singleWhere((cue) => cue.atTurn);
+    expect(distance(corner, turn.position), closeTo(.45, .05));
+    final outward = cues.where((cue) => (cue.bearing - 90).abs() < .01);
+    expect(outward, isNotEmpty);
+    for (final cue in outward) {
+      expect(cue.position.latitude, closeTo(corner.latitude, 1e-8));
+      expect(cue.position.longitude, greaterThan(corner.longitude));
+      expect(8 + distance(corner, cue.position), lessThanOrEqualTo(18.01));
+    }
+  });
   test('Relative yaw and yaw SLERP cross north by the shortest arc', () {
     expect(relativeYaw(5, 355), 10);
     expect(relativeYaw(355, 5), 350);

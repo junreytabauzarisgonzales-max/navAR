@@ -7,9 +7,9 @@ is required.
 
 The first accurately located camera position and a detected horizontal ground
 plane establish a local GPS-to-world origin. East/north offsets use Earth radius
-6,371,000 m and longitude scaled by cos(latitude). The upright green chevrons
+6,371,000 m and longitude scaled by cos(latitude). The wide red chevrons
 stay fixed 0.95 m above this plane, with amber markers at turns. The destination pin
-begins 1.75 m above the target's GPS coordinate, turns once every 16 seconds,
+appears within 20 m, sits 1.1 m above the target's GPS coordinate, turns once every 16 seconds,
 and pulses gold on arrival. These heights are relative to a local plane, not
 surveyed building elevations.
 

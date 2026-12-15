@@ -5,11 +5,13 @@ import 'ar_model.dart';
 
 typedef _Vertex = ({double x, double y, double z});
 
-/// An upright `<` extruded sideways. The tip faces -Z, the same local forward
-/// axis used by the route bearings in ARCore and ARKit. Dimensions are metres.
-final ArModel arChevronModel = _buildChevron();
+/// Screen-fixed compass cue. The tip faces -Z.
+final ArModel arChevronModel = _buildChevron(routeMarker: false);
 
-ArModel _buildChevron() {
+/// Wide, shallow chevrons hover over the path with their tips facing forward.
+final ArModel arWalkwayModel = _buildChevron(routeMarker: true);
+
+ArModel _buildChevron({required bool routeMarker}) {
   const outline = [
     (0.0, -.34), // Tip
     (.39, .25), // Upper arm
@@ -20,7 +22,9 @@ ArModel _buildChevron() {
   ];
   const faceTriangles = [(0, 1, 3), (1, 2, 3), (0, 3, 5), (3, 4, 5)];
   const halfDepth = .14;
-  _Vertex vertex(int i, double x) => (x: x, y: outline[i].$1, z: outline[i].$2);
+  _Vertex vertex(int i, double x) => routeMarker
+      ? (x: -outline[i].$1 * 1.7, y: x * .75, z: outline[i].$2 * .9)
+      : (x: x, y: outline[i].$1, z: outline[i].$2);
 
   final faces = _MeshPart();
   final sides = _MeshPart();
@@ -38,8 +42,8 @@ ArModel _buildChevron() {
     sides.triangle(a, c, d);
   }
   return ArModel([
-    faces.primitive([.47, 1, .24, 1]),
-    sides.primitive([.16, .77, .14, 1]),
+    faces.primitive(routeMarker ? [1, .15, .17, 1] : [.47, 1, .24, 1]),
+    sides.primitive(routeMarker ? [.85, .05, .09, 1] : [.16, .77, .14, 1]),
   ]);
 }
 

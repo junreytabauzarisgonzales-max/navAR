@@ -148,7 +148,8 @@ private class CampusArView: NSObject, FlutterPlatformView, ARSCNViewDelegate, AR
             arrows[index].simdOrientation = simd_quatf(angle: -Float(value(point,"bearing") * .pi / 180), axis: SIMD3(0,1,0))
         }
         let dest = p["destination"] as? [String: Any] ?? [:]
-        pin.simdPosition = world(value(dest,"lat"), value(dest,"lng"), 1.75)
+        pin.isHidden = p["showArrivalPin"] as? Bool != true
+        pin.simdPosition = world(value(dest,"lat"), value(dest,"lng"), 1.1)
         let forward = -SIMD3(camera.columns.2.x,camera.columns.2.y,camera.columns.2.z)
         let arrowVisible = arrows.contains { arrow in
             guard arrow.opacity > 0, !arrow.childNodes.isEmpty else { return false }
@@ -178,7 +179,7 @@ private class CampusArView: NSObject, FlutterPlatformView, ARSCNViewDelegate, AR
         let projected = scene.projectPoint(label)
         let delta = SIMD3(label.x-camera.columns.3.x,label.y-camera.columns.3.y,label.z-camera.columns.3.z)
         let inFront = simd_dot(delta,forward)>0 && projected.z>=0 && projected.z<=1
-        let screen: [Double]? = inFront && scene.bounds.width>0 && scene.bounds.height>0 ? [Double(projected.x)/Double(scene.bounds.width),Double(projected.y)/Double(scene.bounds.height)] : nil
+        let screen: [Double]? = !pin.isHidden && inFront && scene.bounds.width>0 && scene.bounds.height>0 ? [Double(projected.x)/Double(scene.bounds.width),Double(projected.y)/Double(scene.bounds.height)] : nil
         report(time, status: "Ground tracking · GPS aligned", tracking: true, screen: screen, heading: heading, bearing: bearing, arrowVisible: arrowVisible)
     }
     func world(_ lat: Double, _ lng: Double, _ y: Float) -> SIMD3<Float> {

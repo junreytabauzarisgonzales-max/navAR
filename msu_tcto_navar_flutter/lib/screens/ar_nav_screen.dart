@@ -19,6 +19,7 @@ import '../widgets/camera_guidance_view.dart';
 import '../widgets/campus_route_minimap.dart';
 import '../widgets/navigation_mode_picker.dart';
 import '../widgets/route_following_map.dart';
+import 'destination_details_screen.dart';
 
 class ArNavScreen extends StatefulWidget {
   const ArNavScreen(
@@ -475,6 +476,8 @@ class _ArNavScreenState extends State<ArNavScreen> with WidgetsBindingObserver {
     final position = _position;
     final route = _route;
     final progress = _progress;
+    final top = MediaQuery.paddingOf(context).top + 12;
+    final mapWidth = (MediaQuery.sizeOf(context).width * .29).clamp(84.0, 140.0);
     return Scaffold(
       backgroundColor: Colors.black,
       body: Stack(fit: StackFit.expand, children: [
@@ -484,7 +487,10 @@ class _ArNavScreenState extends State<ArNavScreen> with WidgetsBindingObserver {
                position: position,
                nextPoint: _arrived || !_hasUsableLocation || _offWalkway ? null : progress?.nextPoint,
                segmentStart: progress?.segmentStart,
-               followingPoint: progress?.followingPoint,
+                followingPoint: progress?.followingPoint,
+                upcomingWaypoints: route == null || progress == null
+                    ? const []
+                    : route.waypoints.skip(progress.nextWaypoint + 1).take(10).toList(),
                onMappedSegment: route != null && _hasUsableLocation && !_offWalkway &&
                    (!route.hasApproach || (progress?.nextWaypoint ?? 0) > 1),
               destination: _arrivalPoint,
@@ -536,9 +542,9 @@ class _ArNavScreenState extends State<ArNavScreen> with WidgetsBindingObserver {
         else
           const SizedBox(),
         Positioned(
-            top: 50,
-            left: 16,
-            right: _mode == GuidanceMode.map ? 16 : 168,
+             top: top,
+             left: 16,
+             right: 16,
             child: _targetHud(Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
@@ -559,10 +565,10 @@ class _ArNavScreenState extends State<ArNavScreen> with WidgetsBindingObserver {
                 ]))),
         if (_mode != GuidanceMode.map)
           Positioned(
-              top: 50,
-              right: 16,
-              width: 140,
-              height: 140,
+               top: top + 88,
+               right: 16,
+               width: mapWidth,
+               height: mapWidth,
               child: Container(
                   decoration: BoxDecoration(
                       border:
@@ -570,7 +576,15 @@ class _ArNavScreenState extends State<ArNavScreen> with WidgetsBindingObserver {
                       borderRadius: BorderRadius.circular(16)),
                   child: ClipRRect(
                       borderRadius: BorderRadius.circular(14),
-                      child: _routeMap()))),
+                        child: Semantics(
+                            button: true,
+                            label: 'Open full map',
+                            child: GestureDetector(
+                                onTap: () {
+                                  _modeChosen = true;
+                                  _selectMode(GuidanceMode.map);
+                                },
+                                child: _routeMap()))))),
         Positioned(
             left: 16,
             right: 16,
@@ -591,10 +605,29 @@ class _ArNavScreenState extends State<ArNavScreen> with WidgetsBindingObserver {
                      _selectMode(mode);
                    }),
                Wrap(alignment: WrapAlignment.spaceBetween, children: [
-                TextButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: const Text('Exit',
-                         style: TextStyle(color: Colors.white))),
+                 TextButton.icon(
+                     onPressed: () => Navigator.pop(context),
+                     icon: const Icon(Icons.close, size: 16, color: Colors.white),
+                     label: const Text('Exit', style: TextStyle(color: Colors.white))),
+                 if (_mode != GuidanceMode.map)
+                   TextButton.icon(
+                       onPressed: () {
+                         _modeChosen = true;
+                         _selectMode(GuidanceMode.map);
+                       },
+                       icon: const Icon(Icons.map_outlined, size: 16, color: Colors.white),
+                       label: const Text('Map', style: TextStyle(color: Colors.white))),
+                 TextButton.icon(
+                     onPressed: () => showModalBottomSheet<void>(
+                         context: context,
+                         showDragHandle: true,
+                         isScrollControlled: true,
+                         builder: (_) => FractionallySizedBox(
+                             heightFactor: .72,
+                             child: DestinationDetailsScreen(
+                                 poi: widget.poi, api: _api, informationOnly: true))),
+                     icon: const Icon(Icons.info_outline, size: 16, color: Colors.white),
+                     label: const Text('Information', style: TextStyle(color: Colors.white))),
                  if (_locationError)
                    TextButton(
                        onPressed: _locating ? null : _startLocation,

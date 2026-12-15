@@ -27,6 +27,7 @@ class NativeArScene extends StatefulWidget {
       required this.guidanceWarning,
       this.deviceHeading,
       this.followingPoint,
+      this.upcomingWaypoints = const [],
       this.onMappedSegment = true,
       this.overlayPadding =
           const EdgeInsets.fromLTRB(24, 205, 24, 170),
@@ -35,6 +36,7 @@ class NativeArScene extends StatefulWidget {
   final LatLng? segmentStart;
   final LatLng? nextPoint;
   final LatLng? followingPoint;
+  final List<LatLng> upcomingWaypoints;
   final bool onMappedSegment;
   final LatLng destination;
   final ValueChanged<Map<String, dynamic>> onFrame;
@@ -63,10 +65,14 @@ class NativeArSceneState extends State<NativeArScene> {
   Future<void> _loadModel() async {
     try {
       final pin = await ArModel.load('assets/models/location_pin_3d.gltf');
+      final redPin = [
+        for (final (index, part) in pin.primitives.indexed)
+          {...part, 'color': index == 0 ? [1.0, .16, .18, 1.0] : [.72, .06, .10, 1.0]},
+      ];
       if (!mounted) return;
       setState(() => _models = {
-            'arrowModel': arChevronModel.primitives,
-            'pinModel': pin.primitives
+            'arrowModel': arWalkwayModel.primitives,
+            'pinModel': redPin,
           });
     } catch (_) {
       if (!mounted) return;
@@ -93,7 +99,7 @@ class NativeArSceneState extends State<NativeArScene> {
     final chevrons = user == null || widget.arrived || !widget.onMappedSegment
         ? const <GroundArrow>[]
         : nearbyRouteChevrons(user, widget.segmentStart, widget.nextPoint,
-            followingPoint: widget.followingPoint);
+            followingPoint: widget.followingPoint, ahead: widget.upcomingWaypoints);
     return {
       'arrived': widget.arrived,
       if (user != null) 'lat': user.latitude,
@@ -103,6 +109,8 @@ class NativeArSceneState extends State<NativeArScene> {
       'timestamp': position?.timestamp.millisecondsSinceEpoch ?? 0,
       'bearing': _bearing,
       'arrows': [for (final chevron in chevrons) chevron.toJson()],
+      'showArrivalPin': user != null &&
+          (widget.arrived || const Distance()(user, widget.destination) <= 20),
       'destination': {
         'lat': widget.destination.latitude,
         'lng': widget.destination.longitude
@@ -171,6 +179,7 @@ class NativeArSceneState extends State<NativeArScene> {
         oldWidget.deviceHeading != widget.deviceHeading ||
         oldWidget.segmentStart != widget.segmentStart ||
         oldWidget.followingPoint != widget.followingPoint ||
+        !listEquals(oldWidget.upcomingWaypoints, widget.upcomingWaypoints) ||
         oldWidget.onMappedSegment != widget.onMappedSegment ||
         oldWidget.arrived != widget.arrived) {
       _update();
