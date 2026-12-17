@@ -1,5 +1,0 @@
-*.apk
-server*.log
-server.pid
-firewall-backup.json
-firewall-status.log

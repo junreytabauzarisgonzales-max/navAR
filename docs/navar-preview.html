@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NavAR · Campus wayfinding preview</title>
+<style>
+  * { box-sizing: border-box; }
+  :root { color-scheme: light; --plum:#510635; --maroon:#720044; --gold:#ffd17f; --ink:#261a23; --muted:#67545e; }
+  body { margin:0; background:#f7f2f3; color:var(--ink); font:15px/1.45 'Segoe UI', system-ui, sans-serif; }
+  main { max-width:1020px; margin:auto; padding:34px 26px 25px; }
+  header { margin-bottom:22px; }
+  .eyebrow { margin:0 0 4px; color:var(--maroon); font-size:11px; font-weight:800; letter-spacing:.14em; text-transform:uppercase; }
+  h1 { margin:0 0 5px; font-size:36px; line-height:1.15; letter-spacing:-.04em; }
+  header p:last-child { margin:0; color:var(--muted); }
+  .flow { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:20px; }
+  figure { margin:0; min-width:0; }
+  .phone { position:relative; width:100%; height:470px; overflow:hidden; border:5px solid #2e1726; border-radius:24px; background:#fff9fb; box-shadow:0 5px 12px #32132820; }
+  figcaption { padding:8px 3px 0; font-size:13px; color:var(--muted); }
+  figcaption strong { display:block; color:var(--ink); font-size:15px; }
+  .top { padding:13px 14px; background:white; font-weight:750; font-size:15px; }
+  .pad { padding:14px; }
+  .cta { display:block; width:100%; text-align:center; background:var(--maroon); color:white; padding:10px 9px; border-radius:10px; font-size:13px; font-weight:700; }
+  .bottom { position:absolute; left:14px; right:14px; bottom:14px; }
+  .light { background:white; color:var(--maroon); text-align:left; }
+  .welcome { background:linear-gradient(180deg,#72004465,#490528f5 92%),url('../msu_tcto_navar_flutter/assets/gallery/landing-campus.png') center/cover; color:white; }
+  .brand { font-size:24px; letter-spacing:-.04em; font-weight:800; }
+  .brand small { display:block; color:#ffead6; text-transform:uppercase; font-size:9px; letter-spacing:.14em; }
+  .welcome h2 { font-size:34px; line-height:1.03; margin:0 0 10px; letter-spacing:-.045em; }
+  .welcome .bottom { bottom:20px; }
+  .welcome p { color:#ffeff5; margin:0 0 22px; font-size:13px; }
+  .gallery { background:#44002d; color:white; }
+  .gallery .top { background:#510635; }
+  .search { border:1px solid #b086a3; border-radius:10px; padding:8px; font-size:12px; color:#f6e0ed; }
+  .chips { display:flex; gap:5px; margin:9px 0 13px; }
+  .chips span { border-radius:14px; padding:3px 8px; background:#ffffff18; font-size:10px; }
+  .chips .active { background:var(--gold); color:#442139; }
+  .tiles { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .tile { min-width:0; overflow:hidden; background:#720044; border-radius:9px; }
+  .tile img { width:100%; height:71px; display:block; object-fit:cover; }
+  .tile div { padding:6px 7px; font-size:11px; min-height:43px; font-weight:650; line-height:1.2; }
+  .photo { display:block; height:128px; width:100%; object-fit:cover; border-radius:10px; }
+  .detail h2 { margin:12px 0 8px; font-size:23px; line-height:1.1; }
+  .facts { margin:0 0 8px; font-size:13px; }
+  .facts dt { color:var(--muted); font-size:11px; }
+  .facts dd { margin:0 0 5px; font-weight:650; }
+  .note { margin:6px 0; color:var(--muted); font-size:11px; }
+  .map { width:100%; display:block; background:#e8ecdf; }
+  .route .map { height:216px; }
+  .choice { margin:7px 10px; padding:6px 9px; border:1px solid #e1d2d9; border-radius:8px; font-size:11px; }
+  .choice b { display:block; }
+  .choice span { color:var(--muted); }
+  .choice.selected { border-color:var(--maroon); background:#fae6f0; }
+  .choice.selected span { color:#720044; }
+  .nav-map .map, .ar-scene { position:absolute; inset:0; height:100%; width:100%; }
+  .hud { position:absolute; top:12px; left:12px; right:12px; background:#44002dea; color:white; border:1px solid #ffd17fa0; border-radius:11px; padding:8px 10px; font-size:13px; }
+  .hud small { display:block; color:#ffcf82; }
+  .nav-controls { position:absolute; bottom:11px; left:11px; right:11px; border-radius:11px; background:#3e062be8; color:white; padding:9px 10px; font-size:12px; border:1px solid #ffdd9a99; }
+  .nav-controls strong { display:block; margin-bottom:5px; }
+  .mode { display:inline-block; padding:4px 7px; border-radius:6px; border:1px solid #ffffff55; font-size:10px; }
+  .mode.active { background:var(--gold); color:#432136; border-color:var(--gold); }
+  .phone .mini { position:absolute; width:68px; height:72px; right:12px; top:72px; border:1px solid var(--gold); border-radius:8px; overflow:hidden; box-shadow:0 2px 8px #0004; }
+  footer { color:var(--muted); font-size:12px; margin-top:20px; border-top:1px solid #e4d6dc; padding-top:10px; }
+  @media (max-width:760px) { .flow { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+  @media (max-width:490px) { main { padding:20px 15px; } .flow { grid-template-columns:1fr; } figure { max-width:390px; width:100%; margin:auto; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <g id="campus-base">
+      <rect width="300" height="420" fill="#e9ecdf"/>
+      <path d="M-5 290 Q54 260 79 315T200 362L300 380V420H0Z" fill="#d2dfc2"/>
+      <path d="M66 0 L52 84 42 188 35 283 22 420 M0 290 Q75 240 152 260 T300 214" fill="none" stroke="#fffdf5" stroke-width="16"/>
+      <path d="M70 373 L125 340 150 302 183 255 188 221 221 198 227 144 242 95 M125 340 L114 283 124 228 143 178 161 128 173 83 203 58 235 63 249 83 242 95" fill="none" stroke="#fffdf7" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+      <g fill="#d5c9bf" stroke="#c9bcb0"><rect x="185" y="20" width="87" height="35" rx="2"/><rect x="187" y="105" width="37" height="40" rx="2"/><rect x="124" y="295" width="40" height="23" rx="2"/><rect x="199" y="242" width="61" height="31" rx="2"/><rect x="71" y="167" width="40" height="39" rx="2"/><rect x="237" y="161" width="38" height="33" rx="2"/></g>
+      <g fill="#bad1ae" opacity=".85"><circle cx="98" cy="91" r="15"/><circle cx="113" cy="104" r="13"/><circle cx="190" cy="168" r="11"/><circle cx="107" cy="246" r="12"/><circle cx="236" cy="324" r="18"/><circle cx="258" cy="340" r="14"/></g>
+      <g fill="#56594e" font-family="Segoe UI,sans-serif" font-size="10" font-weight="650"><text x="194" y="41">Gymnasium</text><text x="142" y="118">Registrar</text><text x="132" y="311">CASS</text><text x="27" y="392">Main Gate</text></g>
+    </g>
+    <path id="short-route" d="M70 373 L125 340 150 302 183 255 188 221 221 198 227 144 242 95" fill="none" stroke="#720044" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+    <path id="long-route" d="M125 340 L114 283 124 228 143 178 161 128 173 83 203 58 235 63 249 83 242 95" fill="none" stroke="#456477" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5"/>
+    <g id="pin"><path d="M0 0 C-3-5-11-12-11-19a11 11 0 0 1 22 0C11-12 3-5 0 0Z" fill="#ef9c23" stroke="#fff3cf" stroke-width="1.5"/><circle cy="-19" r="3.8" fill="#fff3cf"/></g>
+    <g id="chevron"><path d="M-38 20 L0-11 38 20" fill="none" stroke="#183724" stroke-width="17" stroke-linecap="round" stroke-linejoin="round"/><path d="M-38 16 L0-15 38 16" fill="none" stroke="currentColor" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/><path d="M-38 13 L0-18 38 13" fill="none" stroke="#fff" stroke-opacity=".52" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#b8ddd9"/><stop offset="1" stop-color="#eff0ce"/></linearGradient>
+    <linearGradient id="walk" x2="0" y2="1"><stop stop-color="#cfc4ae"/><stop offset="1" stop-color="#9c8e79"/></linearGradient>
+  </defs>
+</svg>
+<main>
+  <header><p class="eyebrow">MSU–TCTO · Campus wayfinding</p><h1>A walk through NavAR</h1><p>Illustrated preview · From opening the app to reaching an outdoor entrance</p></header>
+  <div class="flow">
+    <figure><div class="phone welcome"><div class="pad brand">NavAR<small>MSU–TCTO campus wayfinding</small></div><div class="bottom"><h2>Explore your campus with confidence.</h2><p>Find a building, choose a walkway, and follow directions across campus.</p><span class="cta light">Get Started <span style="float:right">→</span></span></div></div><figcaption><strong>01 · Welcome</strong>Open NavAR and tap Get Started. No sign-in.</figcaption></figure>
+    <figure><div class="phone gallery"><div class="top">‹ &nbsp; Choose your destination</div><div class="pad"><div class="search">⌕ &nbsp; Search campus landmarks</div><div class="chips"><span class="active">All</span><span>Offices</span><span>Buildings</span><span>Facilities</span></div><div class="tiles">
+      <div class="tile"><img src="../msu_tcto_navar_flutter/assets/gallery/campus.jpg" alt="Campus overview"><div>Campus Registrar</div></div>
+      <div class="tile"><img src="../msu_tcto_navar_flutter/assets/gallery/cass.jpg" alt="CASS building"><div>CASS Building</div></div>
+      <div class="tile"><img src="../msu_tcto_navar_flutter/assets/gallery/coed.jpg" alt="COED building"><div>COED</div></div>
+      <div class="tile"><img src="../msu_tcto_navar_flutter/assets/gallery/ccs.jpg" alt="College of Computer Studies photo"><div>College of Computer Studies</div></div>
+    </div><p style="font-size:11px;color:#f8dce9">Search for an office, building, or facility.</p></div></div><figcaption><strong>02 · Campus gallery</strong>Browse photos or search by name.</figcaption></figure>
+    <figure><div class="phone detail"><div class="top">‹ &nbsp; Destination details</div><div class="pad"><img class="photo" src="../msu_tcto_navar_flutter/assets/gallery/cass.jpg" alt="CASS building"><h2>Office of the<br>Vice Chancellor</h2><dl class="facts"><dt>Building</dt><dd>CASS Building</dd><dt>Floor</dt><dd>Ground Floor</dd><dt>Inside the building</dt><dd>Left corner</dd></dl><p class="note">Walking directions end at the outdoor entrance.</p></div><div class="bottom"><span class="cta">Start Navigation</span></div></div><figcaption><strong>03 · Destination details</strong>See the building, floor, and indoor notes where available.</figcaption></figure>
+    <figure><div class="phone route"><div class="top">‹ &nbsp; Choose a walking route</div>
+      <svg class="map" viewBox="0 0 300 420" preserveAspectRatio="none" role="img" aria-label="Schematic map with two Registrar routes"><use href="#campus-base"/><use href="#long-route"/><use href="#short-route"/><circle cx="70" cy="373" r="6" fill="#286fdb" stroke="white" stroke-width="2"/><use href="#pin" transform="translate(242 95)"/></svg>
+      <div class="choice selected"><b>◉ &nbsp; Via the College of Arts and Sciences</b><span>≈ 195 m · Shortest</span></div><div class="choice"><b>○ &nbsp; Via the gymnasium</b><span>≈ 277 m</span></div><div class="bottom"><span class="cta">Follow this route</span></div>
+    </div><figcaption><strong>04 · Route preview</strong>Example: Main Gate → Registrar. The shorter path is preselected.</figcaption></figure>
+    <figure><div class="phone nav-map">
+      <svg class="map" viewBox="0 0 300 420" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Schematic live map with the remaining walkway and GPS accuracy circle"><use href="#campus-base"/><path d="M150 302 L183 255 188 221 221 198 227 144 242 95" fill="none" stroke="#720044" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="150" cy="302" r="22" fill="#2472dd25" stroke="#2472dd70"/><circle cx="150" cy="302" r="8" fill="#2472dd" stroke="white" stroke-width="3"/><use href="#pin" transform="translate(242 95)"/></svg>
+      <div class="hud">Campus Registrar<small>128 m remaining</small></div><div class="nav-controls"><strong>Follow the highlighted walkway</strong><span class="mode active">Map view</span> <span class="mode">Camera</span> <span class="mode">AR*</span></div>
+    </div><figcaption><strong>05 · Live 2D map</strong>Follow the blue GPS dot and the remaining route. The circle shows location uncertainty.</figcaption></figure>
+    <figure><div class="phone">
+      <svg class="ar-scene" viewBox="0 0 300 420" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Illustrated walkway with waist-high green 3D chevrons, an amber turn cue, and an orange arrival pin"><rect width="300" height="420" fill="url(#sky)"/><path d="M0 213 Q64 188 148 171 216 172 300 227V420H0Z" fill="#6c9662"/><path d="M18 420 L130 210 156 164 195 165 168 215 300 420Z" fill="url(#walk)"/><path d="M55 354L255 352 M88 296L216 296 M111 249L187 249 M130 216L170 216 M145 183L184 183" stroke="#7f7666" opacity=".5"/><path d="M0 134 L73 144 114 180 114 210 0 264Z" fill="#923e4c"/><path d="M0 112L69 123 115 178 73 161 0 150Z" fill="#673440"/><path d="M202 154L300 121V251L202 205Z" fill="#dfc2a5"/><path d="M195 152L300 99V133L202 168Z" fill="#a95d54"/><g fill="#496c62"><path d="M225 165l17-8v38l-17-7Z"/><path d="M259 149l24-10v64l-24-7Z"/></g><use href="#pin" transform="translate(181 173) scale(.85)"/><use href="#chevron" transform="translate(161 222) scale(.32)" style="color:#ffb74d"/><use href="#chevron" transform="translate(149 254) scale(.48)" style="color:#8dff57"/><use href="#chevron" transform="translate(151 296) scale(.64)" style="color:#8dff57"/><use href="#chevron" transform="translate(151 344) scale(.84)" style="color:#8dff57"/></svg>
+      <svg class="map mini" viewBox="75 75 190 265" role="img" aria-label="Route mini-map"><use href="#campus-base"/><use href="#short-route"/></svg>
+      <div class="hud">Campus Registrar<small>128 m remaining</small></div><div class="nav-controls"><strong>Follow the chevrons along the walkway</strong><span class="mode">Map view</span> <span class="mode">Camera</span> <span class="mode active">AR view</span></div>
+    </div><figcaption><strong>06 · AR guidance</strong>Green chevrons stay in place over the path as you turn the phone. Amber marks a turn.</figcaption></figure>
+  </div>
+  <footer><strong>Camera mode:</strong> A screen-fixed 3D compass points toward the entrance; the mini-map shows the walkway. *Native AR requires a compatible device. Maps and AR scene above are illustrative.</footer>
+</main>
+</body>
+</html>
