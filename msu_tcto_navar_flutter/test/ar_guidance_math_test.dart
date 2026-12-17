@@ -64,6 +64,17 @@ void main() {
       expect(cue.position.longitude, greaterThan(corner.longitude));
       expect(8 + distance(corner, cue.position), lessThanOrEqualTo(18.01));
     }
+    expect(nearbyRouteChevrons(corner, start, corner, ahead: [end]), isNotEmpty);
+  });
+
+  test('short walkways produce anchored chevrons in either travel direction', () {
+    final end = distance.offset(start, 6.4, 0);
+    final outbound = nearbyRouteChevrons(start, start, end);
+    final inbound = nearbyRouteChevrons(end, end, start);
+    expect(outbound, isNotEmpty);
+    expect(inbound, isNotEmpty);
+    expect(outbound.first.bearing, closeTo(0, .01));
+    expect(inbound.first.bearing, closeTo(180, .01));
   });
   test('Relative yaw and yaw SLERP cross north by the shortest arc', () {
     expect(relativeYaw(5, 355), 10);

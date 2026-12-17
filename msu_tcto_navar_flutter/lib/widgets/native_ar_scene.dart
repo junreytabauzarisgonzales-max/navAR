@@ -7,7 +7,6 @@ import 'package:latlong2/latlong.dart';
 import '../services/ar_chevron_model.dart';
 import '../services/ar_guidance_math.dart';
 import '../services/ar_model.dart';
-import 'ar_chevron_overlay.dart';
 import 'camera_guidance_view.dart';
 
 bool get supportsNativeAr =>
@@ -28,6 +27,7 @@ class NativeArScene extends StatefulWidget {
       this.deviceHeading,
       this.followingPoint,
       this.upcomingWaypoints = const [],
+      this.routePosition,
       this.onMappedSegment = true,
       this.overlayPadding =
           const EdgeInsets.fromLTRB(24, 205, 24, 170),
@@ -36,6 +36,7 @@ class NativeArScene extends StatefulWidget {
   final LatLng? segmentStart;
   final LatLng? nextPoint;
   final LatLng? followingPoint;
+  final LatLng? routePosition;
   final List<LatLng> upcomingWaypoints;
   final bool onMappedSegment;
   final LatLng destination;
@@ -93,13 +94,18 @@ class NativeArSceneState extends State<NativeArScene> {
     return user == null ? 0 : const Distance().bearing(user, target) % 360;
   }
 
+  List<GroundArrow> get _chevrons {
+    final routePosition = widget.routePosition ?? _user;
+    return routePosition == null || widget.arrived || !widget.onMappedSegment ||
+            widget.guidanceWarning != null
+        ? const []
+        : nearbyRouteChevrons(routePosition, widget.segmentStart, widget.nextPoint,
+            followingPoint: widget.followingPoint, ahead: widget.upcomingWaypoints);
+  }
+
   Map<String, dynamic> get _packet {
     final user = _user;
     final position = widget.position;
-    final chevrons = user == null || widget.arrived || !widget.onMappedSegment
-        ? const <GroundArrow>[]
-        : nearbyRouteChevrons(user, widget.segmentStart, widget.nextPoint,
-            followingPoint: widget.followingPoint, ahead: widget.upcomingWaypoints);
     return {
       'arrived': widget.arrived,
       if (user != null) 'lat': user.latitude,
@@ -108,9 +114,10 @@ class NativeArSceneState extends State<NativeArScene> {
       if (widget.deviceHeading != null) 'deviceHeading': widget.deviceHeading,
       'timestamp': position?.timestamp.millisecondsSinceEpoch ?? 0,
       'bearing': _bearing,
-      'arrows': [for (final chevron in chevrons) chevron.toJson()],
-      'showArrivalPin': user != null &&
-          (widget.arrived || const Distance()(user, widget.destination) <= 20),
+      'arrows': [for (final chevron in _chevrons) chevron.toJson()],
+      'showArrivalPin': user != null && widget.guidanceWarning == null &&
+          (widget.arrived || (widget.onMappedSegment &&
+              const Distance()(user, widget.destination) <= 20)),
       'destination': {
         'lat': widget.destination.latitude,
         'lng': widget.destination.longitude
@@ -177,6 +184,8 @@ class NativeArSceneState extends State<NativeArScene> {
         oldWidget.nextPoint != widget.nextPoint ||
         oldWidget.destination != widget.destination ||
         oldWidget.deviceHeading != widget.deviceHeading ||
+        oldWidget.guidanceWarning != widget.guidanceWarning ||
+        oldWidget.routePosition != widget.routePosition ||
         oldWidget.segmentStart != widget.segmentStart ||
         oldWidget.followingPoint != widget.followingPoint ||
         !listEquals(oldWidget.upcomingWaypoints, widget.upcomingWaypoints) ||
@@ -206,7 +215,25 @@ class NativeArSceneState extends State<NativeArScene> {
     final nativeHeadingFresh = _nativeHeadingAt != null &&
         DateTime.now().difference(_nativeHeadingAt!) <= const Duration(seconds: 2);
     final heading = widget.deviceHeading ?? (nativeHeadingFresh ? _nativeHeading : null);
-    final yaw = relativeYaw(_bearing, heading ?? 0);
+    final user = _user;
+    final first = _chevrons.firstOrNull;
+    final direction = heading == null || first == null || user == null
+        ? null
+        : cameraDirection(relativeYaw(
+            const Distance().bearing(user, first.position), heading));
+    // Never draw a screen-fixed 3D model in AR. If the world-anchored route
+    // is outside the camera view, tell the user which way to look instead.
+    final hint = widget.guidanceWarning ??
+        (user == null
+            ? 'Waiting for GPS to locate you.'
+            : first == null
+                ? 'Follow the mini-map to the nearest mapped walkway.'
+                : switch (direction) {
+                    CameraDirection.left => 'Turn left toward the walkway.',
+                    CameraDirection.right => 'Turn right toward the walkway.',
+                    CameraDirection.behind => 'Turn around to see the walkway.',
+                    _ => 'Move slowly and look along the walkway.',
+                  });
     return Stack(fit: StackFit.expand, children: [
       if (models != null)
         if (defaultTargetPlatform == TargetPlatform.android)
@@ -231,16 +258,8 @@ class NativeArSceneState extends State<NativeArScene> {
             right: widget.overlayPadding.right,
             child: IgnorePointer(
                 child: CameraGuidanceOverlay(
-                     yaw: yaw,
-                      directionCue: ArChevronOverlay(
-                          yaw: yaw, destinationCompass: widget.nextPoint == null,
-                          showTrail: true),
-                     warning: widget.guidanceWarning ??
-                         (widget.position == null
-                             ? 'Waiting for GPS to locate you.'
-                              : heading == null
-                             ? 'Hold the phone upright and away from metal to get your heading.'
-                            : null),
+                     yaw: 0,
+                     warning: hint,
                     arrived: false))),
     ]);
   }

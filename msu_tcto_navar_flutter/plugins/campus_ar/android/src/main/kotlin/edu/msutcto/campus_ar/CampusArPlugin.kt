@@ -79,6 +79,8 @@ private class CampusArView(private val activity: Activity, messenger: BinaryMess
     private var originLat = 0.0
     private var originLng = 0.0
     private var northOffset: Double? = null
+    private var alignmentStartedAt = 0L
+    private var estimatedGround = false
     private var installAsked = false
     private var installationDeclined = false
     @Volatile private var disposed = false
@@ -118,7 +120,7 @@ private class CampusArView(private val activity: Activity, messenger: BinaryMess
             when (call.method) {
                 "suspend" -> { pause(); result.success(null) }
                 "update" -> { packet = call.arguments as? Map<*, *> ?: packet; result.success(null) }
-                "recalibrate" -> { surface.queueEvent { anchor?.detach(); anchor = null; northOffset = null }; result.success(null) }
+                "recalibrate" -> { surface.queueEvent { anchor?.detach(); anchor = null; northOffset = null; alignmentStartedAt = 0L }; result.success(null) }
                 else -> result.notImplemented()
             }
         }
@@ -198,24 +200,39 @@ private class CampusArView(private val activity: Activity, messenger: BinaryMess
             glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_EXTERNAL_OES,texture);glUniform1i(glGetUniformLocation(cameraProgram,"image"),0);glDrawArrays(GL_TRIANGLE_STRIP,0,4)
             val camera=frame.camera;val p=packet;val bearing=number(p,"bearing")
             val device=(p["deviceHeading"] as? Number)?.toDouble() ?: heading.takeIf { compassReliable }
+            val points = p["arrows"] as? List<*> ?: emptyList<Any>()
+            val showPin = p["showArrivalPin"] == true
+            val fixAge = System.currentTimeMillis() - number(p,"timestamp").toLong()
             val status=when {
+                fixAge !in -5000L..15000L || (anchor == null && fixAge > 5000L) -> "Finding your current location"
                 camera.trackingState!=TrackingState.TRACKING -> "Move slowly to restore AR tracking"
-                number(p,"accuracy").let { !it.isFinite() || it <= 0 || it > 10 } -> "Improving GPS for walkway arrows. Try an open area."
-                System.currentTimeMillis()-number(p,"timestamp").toLong() !in -5000L..15000L -> "Finding your current location"
+                number(p,"accuracy").let { !it.isFinite() || it <= 0 || it > 15 } -> "Improving GPS for walkway arrows. Try an open area."
+                points.isEmpty() && !showPin -> "Move near the highlighted walkway to see AR arrows."
                 anchor==null && device==null -> "Hold the phone upright to get your heading"
                 else -> null
             }
-            if(status!=null) { report(status,false,null,device,bearing);return }
+            if(status!=null) { alignmentStartedAt = 0L; report(status,false,null,device,bearing);return }
             if(anchor==null) {
                 val pose=camera.pose;val forward=pose.rotateVector(floatArrayOf(0f,0f,-1f))
+                if (hypot(forward[0].toDouble(), forward[2].toDouble()) < .15) {
+                    report("Hold the phone upright to align with the walkway",false,null,device,bearing);return
+                }
                 val worldHeading=Math.toDegrees(atan2(forward[0].toDouble(),-forward[2].toDouble()))
                 val targetOffset=wrap(worldHeading-device!!)
                 val floor=s.getAllTrackables(Plane::class.java).filter { plane ->
                     plane.type==Plane.Type.HORIZONTAL_UPWARD_FACING && plane.trackingState==TrackingState.TRACKING && plane.subsumedBy==null &&
                     pose.ty()-plane.centerPose.ty() in .6f..2.6f && hypot((pose.tx()-plane.centerPose.tx()).toDouble(),(pose.tz()-plane.centerPose.tz()).toDouble())<6
-                }.minByOrNull { it.centerPose.ty() }
-                if(floor==null) { report("Move the phone slowly over the path to place arrows",false,null,device,bearing);return }
-                anchor=s.createAnchor(Pose.makeTranslation(pose.tx(),floor.centerPose.ty(),pose.tz()))
+                }.minByOrNull { abs(pose.ty() - it.centerPose.ty() - 1.5f) }
+                val now = System.nanoTime()
+                if (alignmentStartedAt == 0L) alignmentStartedAt = now
+                if (floor == null && now - alignmentStartedAt < 2_000_000_000L) {
+                    report("Aligning arrows with the walkway…",false,null,device,bearing);return
+                }
+                // A uniform walkway may never yield a plane. Estimate camera
+                // height once, then keep the same ARCore anchor as the phone moves.
+                estimatedGround = floor == null
+                val floorY = floor?.centerPose?.ty() ?: pose.ty() - 1.5f
+                anchor=s.createAnchor(Pose.makeTranslation(pose.tx(),floorY,pose.tz()))
                 originLat=number(p,"lat");originLng=number(p,"lng");northOffset=targetOffset
             }
             if(anchor?.trackingState!=TrackingState.TRACKING) { report("Ground tracking paused — scan the ground",false,null,device,bearing);return }
@@ -225,7 +242,7 @@ private class CampusArView(private val activity: Activity, messenger: BinaryMess
             glEnable(GL_DEPTH_TEST);glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA)
             val time=(System.nanoTime()-animationStart)/1e9
             var arrowVisible=false
-            (p["arrows"] as? List<*> ?: emptyList<Any>()).forEach { raw ->
+            points.forEach { raw ->
                 val point=raw as? Map<*,*> ?: return@forEach
                 val opacity=(point["opacity"] as? Number)?.toFloat()?.coerceIn(0f,1f) ?: 1f
                 if (opacity <= 0f) return@forEach
@@ -234,11 +251,11 @@ private class CampusArView(private val activity: Activity, messenger: BinaryMess
                 val pointYaw=-Math.toRadians(wrap(number(point,"bearing")+northOffset!!))
                 val pointRotation=Pose.makeRotation(0f,sin(pointYaw/2).toFloat(),0f,cos(pointYaw/2).toFloat())
                 val position=world(number(point,"lat"),number(point,"lng"),.95f)
-                draw(arrowModel,position,pointRotation,opacity=opacity,glow=if(number(point,"turn")>0) .9f else 0f)
+                draw(arrowModel,position,anchor!!.pose.compose(pointRotation),opacity=opacity,glow=if(number(point,"turn")>0) .9f else 0f)
                 if (project(position)?.all { it in 0.0..1.0 } == true && arrowModel.isNotEmpty()) arrowVisible=true
             }
             var pinScreen: List<Double>? = null
-            if (p["showArrivalPin"] == true) {
+            if (showPin) {
                 val dest=p["destination"] as? Map<*,*> ?: emptyMap<Any,Any>()
                 val point=world(number(dest,"lat"),number(dest,"lng"),1.1f)
                 val pinYaw=time*2*PI/16
@@ -253,12 +270,13 @@ private class CampusArView(private val activity: Activity, messenger: BinaryMess
                 draw(pinModel,point,pinRotation,glow=if(arrived) .7f+.3f*pulse else 0f,scale=if(arrived) 1f+.04f*pulse else 1f)
                 pinScreen=project(floatArrayOf(point[0],point[1]+.9f,point[2]))
             }
-            report("Ground tracking · GPS aligned",true,pinScreen,device,bearing,arrowVisible)
+            val aligned = if (estimatedGround) "Arrows anchored · walkway height estimated" else "Arrows anchored to the walkway"
+            report(aligned,true,pinScreen,device,bearing,arrowVisible)
         } catch(e:Exception) { emit(mapOf("status" to "AR tracking unavailable: ${e.javaClass.simpleName}", "error" to true)) }
     }
     private fun world(lat:Double,lng:Double,y:Float):FloatArray {
         val north=Math.toRadians(lat-originLat)*6371000;val east=Math.toRadians(lng-originLng)*6371000*cos(Math.toRadians(originLat));val a=Math.toRadians(northOffset!!);val base=anchor!!.pose
-        return floatArrayOf(base.tx()+(east*cos(a)+north*sin(a)).toFloat(),base.ty()+y,base.tz()+(east*sin(a)-north*cos(a)).toFloat())
+        return base.transformPoint(floatArrayOf((east*cos(a)+north*sin(a)).toFloat(),y,(east*sin(a)-north*cos(a)).toFloat()))
     }
     private fun project(point:FloatArray):List<Double>? {
         val clip=FloatArray(4);Matrix.multiplyMV(clip,0,vp,0,floatArrayOf(point[0],point[1],point[2],1f),0)

@@ -33,6 +33,8 @@ private class CampusArView: NSObject, FlutterPlatformView, ARSCNViewDelegate, AR
     var origin: CLLocationCoordinate2D?
     var groundAnchor: ARAnchor?
     var groundNode: SCNNode?
+    var alignmentStartedAt: TimeInterval?
+    var estimatedGround = false
     var arrows: [SCNNode] = []
     let pin = SCNNode()
     var lastEvent: TimeInterval = 0
@@ -61,8 +63,7 @@ private class CampusArView: NSObject, FlutterPlatformView, ARSCNViewDelegate, AR
                 result(nil)
             } else if call.method == "recalibrate" {
                 self.lock.lock()
-                if let anchor = self.groundAnchor { self.scene.session.remove(anchor: anchor) }
-                self.groundAnchor = nil; self.origin = nil; self.groundNode?.removeFromParentNode(); self.groundNode = nil; self.arrows.removeAll()
+                self.resetAlignment()
                 self.lock.unlock(); result(nil)
             } else { result(FlutterMethodNotImplemented) }
         }
@@ -97,27 +98,45 @@ private class CampusArView: NSObject, FlutterPlatformView, ARSCNViewDelegate, AR
     }
     func sessionWasInterrupted(_ session: ARSession) { emit(["status": "AR session interrupted", "tracking": false]) }
     func sessionInterruptionEnded(_ session: ARSession) {
-        lock.lock(); groundAnchor = nil; origin = nil; groundNode?.removeFromParentNode(); groundNode = nil; arrows.removeAll(); lock.unlock()
+        lock.lock(); resetAlignment(); lock.unlock()
         start()
+    }
+    func resetAlignment() {
+        if let anchor = groundAnchor { scene.session.remove(anchor: anchor) }
+        groundAnchor = nil; origin = nil; alignmentStartedAt = nil
+        groundNode?.removeFromParentNode(); groundNode = nil; arrows.removeAll()
     }
     func renderer(_ renderer: SCNSceneRenderer, updateAtTime time: TimeInterval) {
         guard active, let frame = scene.session.currentFrame else { return }
         lock.lock(); defer { lock.unlock() }
         let p = packet
-        guard case .normal = frame.camera.trackingState else { groundNode?.isHidden = true; report(time, status: "Move slowly to restore AR tracking", tracking: false); return }
-        let accuracy = value(p, "accuracy")
-        guard accuracy > 0, accuracy <= 10 else { groundNode?.isHidden = true; report(time, status: "Improving GPS for walkway arrows. Try an open area.", tracking: false); return }
         let fixAge = Date().timeIntervalSince1970 * 1000 - value(p, "timestamp")
-        guard (-5000.0...15000.0).contains(fixAge) else { groundNode?.isHidden = true; report(time, status: "Finding your current location", tracking: false); return }
+        guard (-5000.0...15000.0).contains(fixAge), groundAnchor != nil || fixAge <= 5000 else { groundNode?.isHidden = true; alignmentStartedAt = nil; report(time, status: "Finding your current location", tracking: false); return }
+        guard case .normal = frame.camera.trackingState else { groundNode?.isHidden = true; alignmentStartedAt = nil; report(time, status: "Move slowly to restore AR tracking", tracking: false); return }
+        let accuracy = value(p, "accuracy")
+        guard accuracy > 0, accuracy <= 15 else { groundNode?.isHidden = true; alignmentStartedAt = nil; report(time, status: "Improving GPS for walkway arrows. Try an open area.", tracking: false); return }
+        let points = p["arrows"] as? [[String: Any]] ?? []
+        guard !points.isEmpty || (p["showArrivalPin"] as? Bool) == true else {
+            groundNode?.isHidden = true; alignmentStartedAt = nil
+            report(time, status: "Move near the highlighted walkway to see AR arrows.", tracking: false); return
+        }
         let camera = frame.camera.transform
         if groundAnchor == nil {
             let planes = frame.anchors.compactMap { $0 as? ARPlaneAnchor }.filter { plane in
                 let delta = camera.columns.3.y - plane.transform.columns.3.y
                 return plane.alignment == .horizontal && delta > 0.6 && delta < 2.6 && hypot(camera.columns.3.x - plane.transform.columns.3.x, camera.columns.3.z - plane.transform.columns.3.z) < 6
             }
-            guard let floor = planes.min(by: { $0.transform.columns.3.y < $1.transform.columns.3.y }) else { report(time, status: "Scan the ground to place walkway arrows", tracking: false); return }
+            let floor = planes.min(by: {
+                abs(camera.columns.3.y - $0.transform.columns.3.y - 1.5) < abs(camera.columns.3.y - $1.transform.columns.3.y - 1.5)
+            })
+            if alignmentStartedAt == nil { alignmentStartedAt = time }
+            if floor == nil && time - (alignmentStartedAt ?? time) < 2 {
+                report(time, status: "Aligning arrows with the walkway…", tracking: false); return
+            }
+            estimatedGround = floor == nil
+            let floorY = floor?.transform.columns.3.y ?? (camera.columns.3.y - 1.5)
             var transform = matrix_identity_float4x4
-            transform.columns.3 = SIMD4(camera.columns.3.x, floor.transform.columns.3.y, camera.columns.3.z, 1)
+            transform.columns.3 = SIMD4(camera.columns.3.x, floorY, camera.columns.3.z, 1)
             let anchor = ARAnchor(transform: transform)
             groundAnchor = anchor
             origin = CLLocationCoordinate2D(latitude: value(p,"lat"), longitude: value(p,"lng"))
@@ -129,7 +148,6 @@ private class CampusArView: NSObject, FlutterPlatformView, ARSCNViewDelegate, AR
         }
         guard let root = groundNode else { return }
         root.isHidden = false
-        let points = p["arrows"] as? [[String: Any]] ?? []
         while arrows.count < points.count {
             let arrow = SCNNode()
             arrow.addChildNode(arrowTemplate.clone())
@@ -180,7 +198,8 @@ private class CampusArView: NSObject, FlutterPlatformView, ARSCNViewDelegate, AR
         let delta = SIMD3(label.x-camera.columns.3.x,label.y-camera.columns.3.y,label.z-camera.columns.3.z)
         let inFront = simd_dot(delta,forward)>0 && projected.z>=0 && projected.z<=1
         let screen: [Double]? = !pin.isHidden && inFront && scene.bounds.width>0 && scene.bounds.height>0 ? [Double(projected.x)/Double(scene.bounds.width),Double(projected.y)/Double(scene.bounds.height)] : nil
-        report(time, status: "Ground tracking · GPS aligned", tracking: true, screen: screen, heading: heading, bearing: bearing, arrowVisible: arrowVisible)
+        let aligned = estimatedGround ? "Arrows anchored · walkway height estimated" : "Arrows anchored to the walkway"
+        report(time, status: aligned, tracking: true, screen: screen, heading: heading, bearing: bearing, arrowVisible: arrowVisible)
     }
     func world(_ lat: Double, _ lng: Double, _ y: Float) -> SIMD3<Float> {
         guard let origin = origin else { return .zero }

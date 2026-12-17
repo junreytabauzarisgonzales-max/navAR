@@ -40,7 +40,7 @@ List<GroundArrow> nearbyRouteChevrons(LatLng user, LatLng? start, LatLng? end,
   final along = (distance(start, user) * math.cos(angle)).clamp(0.0, length);
   final projected = distance.offset(start, along, bearing);
   final remaining = length - along;
-  if (remaining < .8 || distance(user, projected) > 8) return const [];
+  if (distance(user, projected) > 8) return const [];
   final markers = _segmentChevrons(start, end, followingPoint,
       along: along, lookAhead: ahead.isEmpty ? 9 : 18, count: arChevronCount);
   // Keep the trail visible across the next bend without joining two legs

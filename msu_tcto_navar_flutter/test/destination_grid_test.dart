@@ -119,7 +119,7 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(find.text('Finding walking routes…'), findsOneWidget);
-    expect(find.text('Direction to destination only. Stay on pedestrian paths.'), findsOneWidget);
+    expect(find.text('Finding the closest mapped path…'), findsOneWidget);
     pending.complete();
     await tester.pumpAndSettle();
     expect(api.routedDestination, pois.first.id);

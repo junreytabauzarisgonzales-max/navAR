@@ -91,6 +91,23 @@ class RoutingTests(unittest.TestCase):
         self.assertAlmostEqual(route['total_remaining_distance_m'], 201.08, places=2)
         self.assertEqual(len(route['waypoints']), 4)
 
+    def test_live_gps_joins_same_edge_toward_either_destination(self):
+        with self.sessions() as db:
+            db.add(POI(id='reverse', name='Other end', building='Other end',
+                       category='Academic', floor='Ground', zone='Main',
+                       latitude=5, longitude=119, entrance_node_id='a'))
+            db.commit()
+        params = {'start_lat': 5.0004, 'start_lng': 119.00005}
+        for destination, next_node in (('dest', 'b'), ('reverse', 'a')):
+            with self.subTest(destination=destination):
+                response = self.client.get('/api/v1/route', params={
+                    **params, 'destination_id': destination})
+                self.assertEqual(response.status_code, 200, response.text)
+                plan = response.json()
+                self.assertEqual(plan['start_snap']['kind'], 'edge')
+                self.assertEqual(plan['start_snap']['point'], plan['waypoints'][1])
+                self.assertEqual(plan['segments'][1]['node_id'], next_node)
+
     def test_seeded_campus_route_and_graph(self):
         with patch('app.seed.engine', self.engine), patch('app.seed.SessionLocal', self.sessions):
             with self.sessions() as db:

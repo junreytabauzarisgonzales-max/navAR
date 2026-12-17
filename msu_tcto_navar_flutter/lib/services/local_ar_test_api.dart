@@ -10,7 +10,8 @@ import 'api_service.dart';
 /// A single private, on-device path. The usual navigation screens consume the
 /// same RouteModel as they do for a walking route from the campus server.
 class LocalArTestApi extends ApiService {
-  LocalArTestApi(Iterable<LatLng> waypoints, {ApiService? campusApi})
+  LocalArTestApi(Iterable<LatLng> waypoints,
+      {ApiService? campusApi, this.isHome = false})
       : _waypoints = List.unmodifiable(waypoints),
         _campusApi = campusApi,
         super(dio: campusApi?.client) {
@@ -24,17 +25,21 @@ class LocalArTestApi extends ApiService {
   }
 
   static LocalArTestApi? fromBuild() {
-    const encoded = String.fromEnvironment('NAVAR_TEST_ROUTE');
+    const home = String.fromEnvironment('NAVAR_HOME_ROUTE');
+    const encoded = home != '' ? home : String.fromEnvironment('NAVAR_TEST_ROUTE');
     if (encoded.isEmpty) return null;
     final points = (jsonDecode(encoded) as List<dynamic>).cast<List<dynamic>>();
     return LocalArTestApi(
       points.map((point) =>
           LatLng((point[0] as num).toDouble(), (point[1] as num).toDouble())),
       campusApi: ApiService(),
+      isHome: home.isNotEmpty,
     );
   }
 
-  static const _id = 'private_ar_test';
+  final bool isHome;
+  String get _id => isHome ? 'private_home' : 'private_ar_test';
+  String get _name => isHome ? 'Home' : 'AR Test Destination';
   static const _distance = Distance(roundResult: false);
   final List<LatLng> _waypoints;
   final ApiService? _campusApi;
@@ -46,13 +51,13 @@ class LocalArTestApi extends ApiService {
   @override
   Poi get pinnedDestination => Poi(
       id: _id,
-      name: 'AR Test Destination',
-      building: '',
+      name: _name,
+      building: isHome ? 'Home' : '',
       category: 'Facilities',
       floor: '',
-      zone: 'Private test area',
+      zone: 'Private route',
       position: _waypoints.last,
-      description: 'Start near the beginning of your drawn path and follow the arrows.');
+      description: 'Join your drawn path from anywhere nearby and follow the arrows.');
 
   @override
   Future<List<Poi>> getPois({String? search, String? category, String? zone,
@@ -117,7 +122,7 @@ class LocalArTestApi extends ApiService {
         segment = i;
       }
     }
-    if (offset > 25) throw StateError('Move closer to the drawn test path.');
+    if (offset > 25) throw StateError('Move closer to the drawn ${isHome ? 'Home path' : 'test path'}.');
 
     final hasApproach = offset > .1;
     final points = <LatLng>[if (hasApproach) start, snapped];
@@ -131,16 +136,17 @@ class LocalArTestApi extends ApiService {
       length += distance;
       instructions.add(hasApproach && i == 1
           ? 'Approach the marked path.'
-          : 'Follow the test path for ${distance.round()} m.');
+          : 'Follow the drawn path for ${distance.round()} m.');
     }
-    instructions.add('Arrive at the AR Test Destination.');
+    instructions.add('Arrive at $_name.');
     return RouteModel(
         destinationId: _id,
-        routeLabel: 'Private test route',
+        routeLabel: isHome ? 'Home path' : 'Private test route',
         totalDistanceMeters: length,
         estimatedWalkTimeMinutes: length / 80,
         waypoints: points,
         hasApproach: hasApproach,
+        arrivalRadiusMeters: isHome ? 1.5 : 5,
         turnInstructions: instructions);
   }
 

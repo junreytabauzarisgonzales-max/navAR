@@ -32,7 +32,7 @@ def _route_options(start_lat, start_lng, destination_id, db, route_key=None):
     graph = CampusGraph(db)
     snap, path = graph.shortest_path_from_point(start_lat, start_lng, destination.entrance_node_id)
     if snap.offset_meters > 25:
-        raise HTTPException(404, 'Move closer to a mapped campus walkway or start at either campus gate.')
+        raise HTTPException(404, 'Move closer to any mapped campus walkway to start navigation.')
     primary = build_route_plan(graph, snap, path, Coordinate(lat=start_lat, lng=start_lng), destination)
     if destination.id == 'poi_01':
         options = registrar_options(start_lat, start_lng, destination, snap.offset_meters, route_key)

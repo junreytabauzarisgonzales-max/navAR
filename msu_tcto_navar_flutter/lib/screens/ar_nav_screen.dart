@@ -12,7 +12,6 @@ import '../models/poi_model.dart';
 import '../models/route_model.dart';
 import '../services/api_service.dart';
 import '../services/navigation_progress.dart';
-import '../services/route_location_matcher.dart';
 import '../services/route_start_location.dart';
 import '../widgets/native_ar_scene.dart';
 import '../widgets/camera_guidance_view.dart';
@@ -41,7 +40,6 @@ class _ArNavScreenState extends State<ArNavScreen> with WidgetsBindingObserver {
   Position? _position;
   RouteModel? _route;
   NavigationProgress? _progress;
-  RouteLocationMatcher? _matcher;
   List<RouteModel> _options = const [];
   bool _locating = false, _loadingRoutes = false;
   String? _routeError;
@@ -118,13 +116,13 @@ class _ArNavScreenState extends State<ArNavScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _startSession() async {
-    // Show the guidance screen first and sequence the two permission prompts.
+    // Get GPS running first; camera access and AR setup must not delay routing.
+    await _startLocation();
+    if (!mounted) return;
     try {
       await _prepareAr();
     } catch (_) {
       if (mounted) setState(() => _status = 'AR unavailable. Continuing with the map.');
-    } finally {
-      if (mounted) await _startLocation();
     }
   }
 
@@ -139,7 +137,7 @@ class _ArNavScreenState extends State<ArNavScreen> with WidgetsBindingObserver {
       await _gps?.cancel();
       if (!mounted) return;
       _gps = Geolocator.getPositionStream(
-          locationSettings: const LocationSettings(accuracy: LocationAccuracy.high))
+          locationSettings: const LocationSettings(accuracy: LocationAccuracy.best))
           .listen(_onPosition, onError: (Object error) {
         if (mounted) setState(() => _locationError = true);
       });
@@ -212,7 +210,7 @@ class _ArNavScreenState extends State<ArNavScreen> with WidgetsBindingObserver {
         _mode = mode;
         _status = notice ??
             (mode == GuidanceMode.ar
-                 ? 'Look along the path. Move slowly to let AR find the ground.'
+                 ? 'Hold your phone upright and look along the path.'
                 : mode == GuidanceMode.camera
                     ? 'Camera guidance uses GPS and compass.'
                     : 'Follow the campus walkway route.');
@@ -224,31 +222,22 @@ class _ArNavScreenState extends State<ArNavScreen> with WidgetsBindingObserver {
 
   void _setRoute(RouteModel route) {
     _route = route;
-    final progress = NavigationProgress(route);
-    final position = _position;
-    if (position != null) progress.update(_coordinates(position)!, position.accuracy);
-    _progress = progress;
-    _refreshActiveRoute();
+    _progress = NavigationProgress(route);
     _offWalkway = false;
-    if (position != null) _updateWalkwayStatus(position);
+    final position = _position;
+    if (position != null) _updateProgress(position);
     _updateDestinationYaw();
   }
 
-  RouteLocationMatch _updateWalkwayStatus(Position position) {
-    final match = _matcher!.match(_coordinates(position)!, position.accuracy,
-        position.timestamp, now: DateTime.now(), expectedSegment: 0);
-    if (match.reliable) {
+  void _updateProgress(Position position) {
+    final progress = _progress!;
+    progress.update(_coordinates(position)!, position.accuracy,
+        timestamp: position.timestamp);
+    final match = progress.walkwayMatch;
+    if (match != null && match.reliable) {
       // Hysteresis avoids switching back and forth with small GPS changes.
-      _offWalkway = match.distanceToRoute > (_offWalkway ? 8 : 15);
+      _offWalkway = match.distanceToRoute > (_offWalkway ? 12 : 18);
     }
-    return match;
-  }
-
-  void _refreshActiveRoute() {
-    final points = _route!.waypoints;
-    _matcher = RouteLocationMatcher(points
-        .skip((_progress!.nextWaypoint - 1).clamp(0, points.length))
-        .toList());
   }
 
   void _onPosition(Position sample) {
@@ -256,24 +245,25 @@ class _ArNavScreenState extends State<ArNavScreen> with WidgetsBindingObserver {
     final position = _sensors.updatePosition(sample);
     if (position == null) return;
     final progress = _progress;
-    final previousWaypoint = progress?.nextWaypoint;
     setState(() {
       _position = position;
       FlutterCompass.updateLocation(position.latitude, position.longitude,
           altitude: position.altitude);
       _locationError = false;
       if (progress != null && isUsableRoutePosition(position)) {
-        progress.update(_coordinates(position)!, position.accuracy);
-        if (previousWaypoint != progress.nextWaypoint) _refreshActiveRoute();
+        _updateProgress(position);
       }
-      if (_matcher != null) _updateWalkwayStatus(position);
     });
     _updateDestinationYaw();
     if (progress == null) {
       unawaited(_findRoutes());
       return;
     }
-    if (!_arrived && _offWalkway && _hasUsableLocation) _reroute();
+    final approaching = progress.route.hasApproach && progress.nextWaypoint == 1;
+    if (!_arrived && _offWalkway && _hasUsableLocation &&
+        (!approaching || progress.walkwayMatch!.distanceToRoute > 25)) {
+      unawaited(_reroute());
+    }
   }
 
   Future<void> _findRoutes({bool force = false, bool applyShortest = true}) async {
@@ -321,7 +311,7 @@ class _ArNavScreenState extends State<ArNavScreen> with WidgetsBindingObserver {
 
   Future<void> _reroute() async {
     final position = _position;
-    final routeKey = _route?.routeKey;
+    final routeKey = _offWalkway ? null : _route?.routeKey;
     if (!_hasUsableLocation || position == null || _loadingRoutes || _rerouting ||
         (_lastReroute != null &&
             DateTime.now().difference(_lastReroute!).inSeconds < 10)) {
@@ -419,10 +409,14 @@ class _ArNavScreenState extends State<ArNavScreen> with WidgetsBindingObserver {
 
   String get _guidanceMessage {
     if (_arrived) return _arrivalMessage;
-    if (_progress == null || _offWalkway) {
+    if (_progress == null) {
+      if (_loadingRoutes) return 'Finding the closest mapped path…';
       return _positionWarning == null
-          ? 'Direction to destination only. Stay on pedestrian paths.'
+          ? 'Move near a mapped walkway to start.'
           : 'Waiting for your location…';
+    }
+    if (_offWalkway || (_mode == GuidanceMode.ar && _progress!.arWaypoint == null)) {
+      return 'Use the mini-map to reach the highlighted walkway.';
     }
     return _mode == GuidanceMode.camera
         ? 'Use the mini-map to follow the walkway.'
@@ -476,6 +470,10 @@ class _ArNavScreenState extends State<ArNavScreen> with WidgetsBindingObserver {
     final position = _position;
     final route = _route;
     final progress = _progress;
+    final arWaypoint = !_arrived && _hasUsableLocation && !_offWalkway
+        ? progress?.arWaypoint
+        : null;
+    final points = route?.waypoints ?? const <LatLng>[];
     final top = MediaQuery.paddingOf(context).top + 12;
     final mapWidth = (MediaQuery.sizeOf(context).width * .29).clamp(84.0, 140.0);
     return Scaffold(
@@ -485,14 +483,14 @@ class _ArNavScreenState extends State<ArNavScreen> with WidgetsBindingObserver {
           NativeArScene(
               key: _nativeKey,
                position: position,
-               nextPoint: _arrived || !_hasUsableLocation || _offWalkway ? null : progress?.nextPoint,
-               segmentStart: progress?.segmentStart,
-                followingPoint: progress?.followingPoint,
-                upcomingWaypoints: route == null || progress == null
-                    ? const []
-                    : route.waypoints.skip(progress.nextWaypoint + 1).take(10).toList(),
-               onMappedSegment: route != null && _hasUsableLocation && !_offWalkway &&
-                   (!route.hasApproach || (progress?.nextWaypoint ?? 0) > 1),
+               nextPoint: arWaypoint == null ? null : points[arWaypoint],
+               segmentStart: arWaypoint == null ? null : points[arWaypoint - 1],
+               followingPoint: arWaypoint == null ? null : points.elementAtOrNull(arWaypoint + 1),
+               upcomingWaypoints: arWaypoint == null
+                   ? const []
+                   : points.skip(arWaypoint + 1).take(10).toList(),
+               routePosition: arWaypoint == null ? null : progress?.walkwayMatch?.position,
+               onMappedSegment: arWaypoint != null,
               destination: _arrivalPoint,
               recalibration: _revision,
                guidanceWarning: _positionWarning,

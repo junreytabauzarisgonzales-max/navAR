@@ -7,10 +7,12 @@ class RouteLocationMatch {
       required this.snapped,
       required this.offRoute,
       required this.reliable,
+      required this.segmentIndex,
       required this.alongMeters,
       required this.distanceToRoute});
   final LatLng position;
   final bool snapped, offRoute, reliable;
+  final int segmentIndex;
   final double alongMeters, distanceToRoute;
 }
 
@@ -47,6 +49,8 @@ class RouteLocationMatcher {
   RouteLocationMatch match(LatLng gps, double accuracy, DateTime timestamp,
       {required DateTime now,
       int expectedSegment = 0,
+      int firstSegment = 0,
+      double segmentPreferenceMeters = 3,
       bool locationError = false}) {
     final age = now.difference(timestamp).inMilliseconds;
     final reliable = !locationError &&
@@ -59,7 +63,7 @@ class RouteLocationMatcher {
     var distance = double.infinity;
     var along = 0.0;
     var chosenSegment = -1;
-    for (var i = 0; i < points.length - 1; i++) {
+    for (var i = firstSegment; i < points.length - 1; i++) {
       final a = points[i], b = points[i + 1];
       final scale = math.cos(gps.latitude * math.pi / 180);
       final ax = (a.longitude - gps.longitude) * scale;
@@ -72,10 +76,9 @@ class RouteLocationMatcher {
       final projected = LatLng(a.latitude + (b.latitude - a.latitude) * t,
           a.longitude + (b.longitude - a.longitude) * t);
       final offset = _distance(gps, projected);
-      // At crossings or parallel paths, prefer the current route leg when
-      // candidates are within 3 m; otherwise use the genuinely nearer leg.
-      if (offset < distance - 3 ||
-          ((offset - distance).abs() <= 3 &&
+      // Prefer the current leg at crossings unless another is clearly nearer.
+      if (offset < distance - segmentPreferenceMeters ||
+          ((offset - distance).abs() <= segmentPreferenceMeters &&
               (i - expectedSegment).abs() <
                   (chosenSegment - expectedSegment).abs()) ||
           chosenSegment < 0) {
@@ -95,6 +98,7 @@ class RouteLocationMatcher {
         snapped: _snapped,
         offRoute: reliable && distance.isFinite && distance > 25,
         reliable: reliable,
+        segmentIndex: chosenSegment,
         alongMeters: along,
         distanceToRoute: distance);
   }

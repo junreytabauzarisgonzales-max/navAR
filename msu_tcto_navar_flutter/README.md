@@ -12,19 +12,18 @@ render floating route chevrons and a destination pin through ARCore/ARKit. See
 
 Tap a gallery destination to see its details, then tap **Start Navigation**
 to open guidance right away. The app starts AR on supported phones and uses
-Map view otherwise. It looks for a walking route in the background, starting
-with the shortest available path. Tap **Route options** to switch between
+Map view otherwise. It uses your GPS to join the nearest mapped walkway, even
+midway along it, and follows it in the direction of the selected destination.
+Tap **Route options** to switch between
 the mapped Main Gate → Registrar branches.
 AR mode places wide red chevrons at waist height along the selected walkway,
 including nearby segments around a turn. Amber marks an upcoming turn and a
 large red pin appears near the entrance. Tap the mini-map to open the full
 Map, or Information to check the destination's floor and office notes.
-Without a mapped route, an on-screen
-cue shows the direction to the entrance once GPS and heading are available.
-AR stays open beyond the mapped campus paths. For a distant entrance, it can
-show an approximate bearing while GPS improves. Follow pedestrian paths;
-the direction cue is not a walking route. Hold the phone upright and move it
-slowly over the walkway to place anchored chevrons automatically.
+Hold the phone upright and look along the walkway. AR aligns automatically
+as GPS and tracking become available; a text prompt helps you find arrows
+outside the camera view. Use **Realign AR** if the placement drifts. While
+away from mapped paths, use the mini-map to find the highlighted walkway.
 Camera mode always uses that destination bearing. The mini-map shows the
 walking route when available.
 
@@ -48,6 +47,22 @@ navigation; the campus center is used only for the initial camera position.
 All builds use the [Vercel backend](https://msu-tcto-navar-backend.vercel.app/api/v1/pois)
 by default. Run `flutter run` or `flutter build apk --release` without a URL
 override to use it. Rebuild and reinstall any existing APK to pick up the new URL.
+
+### Add Home from the combined campus KML
+
+The campus portion of the combined KML is already in the campus API. To add
+its separate Home path to your local build, run from the Flutter directory:
+
+```powershell
+python .\tools\import_ar_test_route.py --home 'C:\path\to\MSU TCTO campus routes_destinations.kml'
+flutter build apk --release --dart-define-from-file=.navar-test/home.json
+```
+
+Open **Get started → Home → Start Navigation** while near the Home path. The
+app joins the sketch from your GPS and guides you to the Home end pin. This
+path works offline; the KML does not connect it to campus. The generated
+configuration and personalized APK contain the Home coordinates; share only
+a campus build if you want to distribute the app.
 
 ### Walk a private AR test route
 

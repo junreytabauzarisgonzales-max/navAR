@@ -10,6 +10,7 @@ class RouteModel {
     this.routeKey,
     this.routeLabel,
     this.hasApproach = false,
+    this.arrivalRadiusMeters = 5,
   });
 
   final String destinationId;
@@ -19,6 +20,7 @@ class RouteModel {
   final List<String> turnInstructions;
   final String? routeKey, routeLabel;
   final bool hasApproach;
+  final double arrivalRadiusMeters;
 
   LatLng? get arrivalPoint => waypoints.isEmpty ? null : waypoints.last;
 

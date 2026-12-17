@@ -63,4 +63,34 @@ void main() {
     progress.update(target, double.nan);
     expect(progress.arrived, isFalse);
   });
+
+  test('AR uses the mapped line before reaching the end of the approach', () {
+    const entry = LatLng(5, 119);
+    const distance = Distance(roundResult: false);
+    final user = distance.offset(entry, 10, 270);
+    final end = distance.offset(entry, 50, 0);
+    final progress = NavigationProgress(RouteModel(
+        destinationId: 'dest', totalDistanceMeters: 60,
+        estimatedWalkTimeMinutes: .75, waypoints: [user, entry, end],
+        hasApproach: true, turnInstructions: const []));
+    progress.update(user, 12);
+    expect(progress.nextWaypoint, 1);
+    expect(progress.arWaypoint, 2);
+    expect(distance(progress.walkwayMatch!.position, entry), lessThan(.05));
+  });
+
+  test('a missed waypoint does not hide AR cues after walking around a bend', () {
+    const distance = Distance(roundResult: false);
+    const start = LatLng(5, 119);
+    final bend = distance.offset(start, 20, 0);
+    final end = distance.offset(bend, 30, 90);
+    final progress = NavigationProgress(RouteModel(
+        destinationId: 'dest', totalDistanceMeters: 50,
+        estimatedWalkTimeMinutes: .625, waypoints: [start, bend, end],
+        turnInstructions: const []));
+    progress.update(start, 4);
+    progress.update(distance.offset(bend, 8, 90), 12);
+    expect(progress.nextWaypoint, 2);
+    expect(progress.arWaypoint, 2);
+  });
 }

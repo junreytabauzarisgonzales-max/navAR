@@ -8,7 +8,7 @@ import 'package:msu_tcto_navar_flutter/widgets/camera_model_arrow.dart';
 import 'package:msu_tcto_navar_flutter/widgets/native_ar_scene.dart';
 
 void main() {
-  testWidgets('AR uses its own 3D chevrons before and after world tracking',
+  testWidgets('AR sends fixed route geometry and uses text until anchors are visible',
       (tester) async {
     const codec = StandardMethodCodec();
     final messenger = tester.binding.defaultBinaryMessenger;
@@ -100,14 +100,14 @@ void main() {
     expect(find.text('Waiting for GPS to locate you.'), findsOneWidget);
     await render(hasRoute: false, heading: null);
     await frame(tracking: false, visible: false, heading: 270);
-    expect(find.text('Right · Direction to destination'), findsOneWidget);
+    expect(find.text('Follow the mini-map to the nearest mapped walkway.'), findsOneWidget);
     expect(packet!['arrows'], isEmpty);
     await frame(tracking: false, visible: false);
     expect(find.byType(ArChevronOverlay), findsNothing);
     await render();
     expect(find.byType(CameraModelArrow), findsNothing);
-    expect(find.byType(ArChevronOverlay), findsOneWidget);
-    expect(find.text('Right · next waypoint'), findsOneWidget);
+    expect(find.byType(ArChevronOverlay), findsNothing);
+    expect(find.text('Turn right toward the walkway.'), findsOneWidget);
     final trail = (packet!['arrows'] as List).cast<Map>();
     expect(trail, hasLength(4));
     expect(packet!['destination'], {'lat': next.latitude, 'lng': next.longitude});
@@ -118,11 +118,11 @@ void main() {
     await render();
     expect(packet!['arrows'], hasLength(4));
     await frame(tracking: true, visible: false);
-    expect(find.byType(ArChevronOverlay), findsOneWidget);
+    expect(find.text('Turn right toward the walkway.'), findsOneWidget);
     await frame(tracking: true, visible: true);
-    expect(find.byType(ArChevronOverlay), findsNothing);
+    expect(find.text('Turn right toward the walkway.'), findsNothing);
     await frame(tracking: false, visible: false);
-    expect(find.byType(ArChevronOverlay), findsOneWidget);
+    expect(find.text('Turn right toward the walkway.'), findsOneWidget);
     await render(warning: 'Compass unavailable');
     expect(find.byType(ArChevronOverlay), findsNothing);
     expect(find.text('Compass unavailable'), findsOneWidget);
